@@ -737,6 +737,14 @@ func ChannelGet(id int) (model.Channel, error) {
 // 凭据被停用, 以及模型, 凭据缺失时一律返回错误, 使调用方拿到的授权必然可直接转发, 无需再逐项检查。
 // 授权本身没有停用状态: 不再授权就删掉该组合, 无需保留一行停用记录。
 func ChannelGrantGet(id int) (model.ChannelGrant, error) {
+	return channelGrantGet(id, false)
+}
+
+func ChannelGrantForRouting(id int) (model.ChannelGrant, error) {
+	return channelGrantGet(id, true)
+}
+
+func channelGrantGet(id int, allowPool bool) (model.ChannelGrant, error) {
 	grant, ok := channelGrantCache.Get(id)
 	if !ok {
 		return model.ChannelGrant{}, fmt.Errorf("channel grant not found")
@@ -753,7 +761,7 @@ func ChannelGrantGet(id int) (model.ChannelGrant, error) {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d not found", grant.ChannelKeyID)
 	}
 	channel, _ := channelCache.Get(channelModel.ChannelID)
-	if !channelKey.Enabled && !channel.Dialect.Subscribable() {
+	if !channelKey.Enabled && !(allowPool && (channel.Dialect.Subscribable() || channel.RotatesGrantedKeys())) {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d is disabled", channelKey.ID)
 	}
 	grant.ChannelModel = &channelModel

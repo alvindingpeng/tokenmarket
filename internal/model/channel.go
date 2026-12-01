@@ -37,6 +37,12 @@ const (
 // Subscribable 报告该方言是否属于订阅渠道: 允许地址为空, 由平台描述补全。
 func (d Dialect) Subscribable() bool { return d == DialectSubscription }
 
+const KeyRotationGrantPool = "grant_pool_roundrobin"
+
+func (config ChannelConfig) RotatesGrantedKeys() bool {
+	return (config.Dialect == "" || config.Dialect == DialectGeneric) && config.KeyRotationStrategy == KeyRotationGrantPool
+}
+
 // 渠道的可编辑配置; 落库时平铺成 channels 的各列, 出入 JSON 时平铺成渠道读写接口的各字段。
 // 单独成结构体是为了让库内实体, 读取副本与提交请求共用同一份定义: 这些字段在三处的形状本就一致,
 // 各写一遍只会让加字段时漏改其中一处。

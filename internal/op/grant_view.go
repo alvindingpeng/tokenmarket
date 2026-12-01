@@ -44,18 +44,18 @@ func grantPartsOf(grant model.ChannelGrant) (grantParts, bool) {
 //
 // 为什么把 fxOK 放进来而不是各点自行 &&: 牌价取不到时价格已被清零, 若仍标"可用",
 // 选路会按 0 元计价把它排到第一位并免费结算 —— 保守排除是唯一安全的处理。
-func grantAvailability(parts grantParts, fxOK bool) bool {
+func grantAvailability(grant model.ChannelGrant, parts grantParts, fxOK bool) bool {
 	return fxOK &&
 		parts.Channel.Enabled && !isCircuitBroken(parts.Channel.DisabledUntil) &&
-		grantKeyAvailable(parts) &&
+		grantKeyAvailable(grant, parts) &&
 		!isCircuitBroken(parts.ChannelModel.DisabledUntil)
 }
 
-func grantKeyAvailable(parts grantParts) bool {
-	if !parts.Channel.Dialect.Subscribable() {
+func grantKeyAvailable(grant model.ChannelGrant, parts grantParts) bool {
+	if !parts.Channel.Dialect.Subscribable() && !parts.Channel.RotatesGrantedKeys() {
 		return parts.ChannelKey.Enabled && !isCircuitBroken(parts.ChannelKey.DisabledUntil)
 	}
-	return len(AvailableChannelKeys(parts.Channel.ID)) != 0
+	return len(AvailableRotationKeys(parts.Channel, grant.ChannelModelID, grant.Protocols)) != 0
 }
 
 // grantDisplayName 返回授权的渠道展示名: 已发布渠道一律显示发布唯一编码(#1001 形式),
@@ -88,7 +88,7 @@ func grantCandidateOf(grant model.ChannelGrant, parts grantParts, scope model.Sc
 		ModelName:     parts.ChannelModel.Name,
 		KeyName:       parts.ChannelKey.Name,
 		Protocols:     grant.Protocols,
-		Available:     grantAvailability(parts, fxOK),
+		Available:     grantAvailability(grant, parts, fxOK),
 		Listed:        parts.ChannelModel.Listed,
 		SupplyPrice:   supply,
 		UserPrice:     userLLM,

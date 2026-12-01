@@ -784,7 +784,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 			// 成员指向的授权缺失, 凭据被停用或两侧已被删除时等待, 该成员可能很快被改回可用配置。
 			// ChannelGrantGet 一次校验齐这几种情况, 取到的授权必然可直接转发, 无需再逐项检查。
-			grant, err := op.ChannelGrantGet(item.ChannelGrantID)
+			grant, err := op.ChannelGrantForRouting(item.ChannelGrantID)
 			if err != nil {
 				if !waitAvailable() {
 					return
@@ -802,15 +802,24 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				continue
 			}
 
+			keyScoped := channel.Dialect.Subscribable() || channel.RotatesGrantedKeys()
 			pooled := channel.Dialect.Subscribable()
+			if channel.RotatesGrantedKeys() && !isMediaProtocol(requestProtocol) && canReplayWithAnotherKey(raw.Body, requestProtocol) {
+				task := classifyAuto(raw.Body, requestProtocol, estIn, estOut)
+				pooled = task.name != AutoTaskUnsupported && task.name != AutoTaskTool
+			}
+			pooled = pooled && !usingStandby
 			channelKey := grant.ChannelKey
 			var skippedKeys map[int]bool
 			var keyRetryError error
 			if pooled {
 				skippedKeys = make(map[int]bool)
-				channelKey = subscriptionKey(channel, item, nil, false)
+				if standbyItem.ID != 0 && standbyItem.ChannelModelID == item.ChannelModelID {
+					skippedKeys[standbyItem.ChannelKeyID] = true
+				}
+				channelKey = rotatingKey(channel, item, skippedKeys, false)
 				if channelKey == nil && probeHeldBy(group.ID, item.ID) {
-					channelKey = subscriptionKey(channel, item, nil, true)
+					channelKey = rotatingKey(channel, item, skippedKeys, true)
 				}
 				if channelKey == nil {
 					releaseRouteProbe(group, item.ID)
@@ -819,6 +828,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					}
 					continue
 				}
+			} else if channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())) {
+				releaseRouteProbe(group, item.ID)
+				if !waitAvailable() {
+					return
+				}
+				continue
 			}
 			canSwitchKey := pooled && !usingStandby && !isMediaProtocol(requestProtocol) &&
 				canReplayWithAnotherKey(raw.Body, requestProtocol)
@@ -827,7 +842,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					return nil
 				}
 				skippedKeys[channelKey.ID] = true
-				return subscriptionKey(channel, item, skippedKeys, false)
+				return rotatingKey(channel, item, skippedKeys, false)
 			}
 
 		retryChannelKey:
@@ -929,7 +944,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 不计失败率、不冷却, 由选路侧自动跳过受限成员。
 			upstreamScopes := upstreamRateScopes(channel.ID, channelKey.ID, channelModel.ID, channelModel.Name)
 			forcedScopes := upstreamScopes
-			if pooled {
+			if keyScoped {
 				forcedScopes = upstreamScopes[1:2]
 			}
 			upEstIn, upEstOut := int64(1), int64(1)
@@ -1074,7 +1089,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					}
 					continue
 				}
-				if dispatched && pooled && (class == ErrorClassAuth || class == ErrorClassQuota || class == ErrorClassRate) {
+				if dispatched && keyScoped && (class == ErrorClassAuth || class == ErrorClassQuota || class == ErrorClassRate) {
 					if class == ErrorClassRate {
 						limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
 					} else {
@@ -1100,7 +1115,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					// Rate failures are bounded by rateRetryBackoff and must be probed again after the wait;
 					// all other score-mode failures remain excluded for this request.
 					if class != ErrorClassRate {
-						scoreRetries.exclude(item, class == ErrorClassQuota && !pooled)
+						scoreRetries.exclude(item, class == ErrorClassQuota && !keyScoped)
 					}
 					lastScoreError = err
 				}
@@ -1108,7 +1123,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				if class == ErrorClassRate {
 					releaseRouteProbe(group, item.ID)
 					upstreamReservation.Settle(0, 0, true)
-					if !pooled || !dispatched {
+					if !keyScoped || !dispatched {
 						limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
 					}
 					cancelRound()
@@ -1160,9 +1175,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, time.Since(roundStartedAt).Milliseconds(), false)
 					// 记录 Key / 渠道模型错误用于故障熔断
 					// 余额不足立即熔断整个渠道; 凭据失效仍只影响该 Key, 临时故障隔离到渠道模型。
-					if class == ErrorClassQuota && !pooled {
+					if class == ErrorClassQuota && !keyScoped {
 						op.RecordChannelQuotaError(channel.ID)
-					} else if !pooled && class == ErrorClassAuth {
+					} else if !keyScoped && class == ErrorClassAuth {
 						op.RecordChannelKeyError(channelKey.ID, string(class))
 					} else if class == ErrorClassOverload || class == ErrorClassTransient || class == ErrorClassUnknown {
 						op.RecordChannelModelError(channelModel.ID, string(class))
@@ -1179,7 +1194,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					return
 				}
 				if standbyItem.ID != 0 && dispatched && !mediaOneShot && !c.Writer.Written() {
-					standby.record(item, class, err, pooled)
+					standby.record(item, class, err, keyScoped)
 				}
 				if group.Mode == model.GroupModeScore {
 					// One failed channel/model gets one chance per request, regardless
@@ -1500,9 +1515,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 						if countFailure {
 							recordMemberMetric(group.ID, item.ID, channelModel.ID, group.RelayConfig.MetricWindowSize, roundWaitTime, false)
 							recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, roundWaitTime, false)
-							if class == ErrorClassQuota && !pooled {
+							if class == ErrorClassQuota && !keyScoped {
 								op.RecordChannelQuotaError(channel.ID)
-							} else if class == ErrorClassAuth || (pooled && class == ErrorClassQuota) {
+							} else if class == ErrorClassAuth || (keyScoped && class == ErrorClassQuota) {
 								op.RecordChannelKeyError(channelKey.ID, string(class))
 							} else if class == ErrorClassOverload || class == ErrorClassTransient || class == ErrorClassUnknown {
 								op.RecordChannelModelError(channelModel.ID, string(class))

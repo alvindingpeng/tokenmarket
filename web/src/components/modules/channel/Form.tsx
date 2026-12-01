@@ -379,10 +379,6 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                 </div>
                             </div>
 
-                            {/* 凭据轮换策略此前只在 OpenAPI 文档里出现, 界面上没有任何入口 ——
-                                于是这个能力的事实上的默认值永远是 roundrobin, 而"想改成故障切换"的人
-                                只能去改库。三者语义见后端 op.SelectChannelKey: failover 固定用第一份、
-                                只有它被熔断禁用后才换下一份; random 与 roundrobin 都是分摊但一个有顺序。 */}
                             <div className="space-y-1.5">
                                 <Label htmlFor={`${idPrefix}-key-rotation`}>{t('keyRotation')}</Label>
                                 <Select
@@ -396,6 +392,9 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                         <SelectItem value="roundrobin">{t('keyRotationRoundrobin')}</SelectItem>
                                         <SelectItem value="random">{t('keyRotationRandom')}</SelectItem>
                                         <SelectItem value="failover">{t('keyRotationFailover')}</SelectItem>
+                                        {(!state.dialect || state.dialect === 'generic') && (
+                                            <SelectItem value="grant_pool_roundrobin">{t('keyRotationGrantPool')}</SelectItem>
+                                        )}
                                     </SelectContent>
                                 </Select>
                                 <p className="text-xs text-muted-foreground">{t('keyRotationHint')}</p>

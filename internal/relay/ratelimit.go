@@ -52,8 +52,8 @@ func upstreamItemScopes(item model.GroupItem) []ratelimit.Scope {
 	return upstreamRateScopes(item.ChannelID, item.ChannelKeyID, item.ChannelModelID, item.ModelName)
 }
 
-func subscriptionKey(channel model.Channel, item model.GroupItem, skipped map[int]bool, allowProbe bool) *model.ChannelKey {
-	keys := op.AvailableChannelKeys(channel.ID)
+func rotatingKey(channel model.Channel, item model.GroupItem, skipped map[int]bool, allowProbe bool) *model.ChannelKey {
+	keys := op.AvailableRotationKeys(channel, item.ChannelModelID, item.Protocols)
 	keys = slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
 		scope := ratelimit.Scope{Kind: model.RateScopeChannelKey, ID: key.ID, Model: item.ModelName}
 		return skipped[key.ID] || (limiter.Blocked(scope) && !(allowProbe && limiter.ForcedBlocked(scope)))
@@ -61,12 +61,12 @@ func subscriptionKey(channel model.Channel, item model.GroupItem, skipped map[in
 	return op.PickChannelKey(channel.ID, channel.KeyRotationStrategy, keys)
 }
 
-func subscriptionKeyBlock(item model.GroupItem, forced bool) (bool, bool) {
+func rotatingKeyBlock(item model.GroupItem, forced bool) (bool, bool) {
 	channel, err := op.ChannelGet(item.ChannelID)
-	if err != nil || !channel.Dialect.Subscribable() {
+	if err != nil || (!channel.Dialect.Subscribable() && !channel.RotatesGrantedKeys()) {
 		return false, false
 	}
-	keys := op.AvailableChannelKeys(item.ChannelID)
+	keys := op.AvailableRotationKeys(channel, item.ChannelModelID, item.Protocols)
 	if len(keys) == 0 {
 		return true, false
 	}

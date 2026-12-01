@@ -1259,7 +1259,7 @@ func channelConfigProperties() gin.H {
 		"param_override":               fieldString("请求参数覆盖配置(JSON 文本); 留空表示不覆盖"),
 		"match_regex":                  fieldString("拉取模型列表时的过滤表达式; 留空表示不过滤"),
 		"model_auto_add":               fieldBool("保存后自动探测上游模型并入渠道: 只增不删, 已有授权的协议位按 OR 合并"),
-		"key_rotation_strategy":        gin.H{"type": "string", "enum": []string{"roundrobin", "random", "failover"}, "description": "同渠道多凭据时的轮换策略"},
+		"key_rotation_strategy":        gin.H{"type": "string", "enum": []string{"roundrobin", "random", "failover", "grant_pool_roundrobin"}, "description": "同渠道多凭据时的轮换策略"},
 	}
 }
 

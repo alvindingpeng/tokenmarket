@@ -731,7 +731,7 @@ func autoExclusion(item model.GroupItem, task autoTask, qualified, toolVerified 
 			return "auto_protocol_incompatible"
 		}
 		var err error
-		grant, err = op.ChannelGrantGet(item.ChannelGrantID)
+		grant, err = op.ChannelGrantForRouting(item.ChannelGrantID)
 		if err != nil {
 			return "auto_protocol_incompatible"
 		}
@@ -760,7 +760,7 @@ func autoExclusion(item model.GroupItem, task autoTask, qualified, toolVerified 
 	}
 	if grant.ID == 0 {
 		var err error
-		grant, err = op.ChannelGrantGet(item.ChannelGrantID)
+		grant, err = op.ChannelGrantForRouting(item.ChannelGrantID)
 		if err != nil {
 			return "auto_protocol_incompatible"
 		}

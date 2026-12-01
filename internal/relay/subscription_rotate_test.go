@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
+	"github.com/alvindingpeng/switchyard/internal/op"
 	"github.com/looplj/axonhub/llm"
 )
 
@@ -148,5 +150,58 @@ func TestSubscriptionSwitchesKeyWithinRequest(t *testing.T) {
 				t.Fatalf("dispatch counts: primary=%d secondary=%d", primaryCalls.Load(), secondaryCalls.Load())
 			}
 		})
+	}
+}
+
+func TestGenericGrantPoolSkipsKeysWithoutMatchingGrant(t *testing.T) {
+	var primaryCalls, secondaryCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Header.Get("Authorization") {
+		case "Bearer primary":
+			primaryCalls.Add(1)
+			w.WriteHeader(http.StatusPaymentRequired)
+			fmt.Fprint(w, `{"error":{"message":"insufficient_balance"}}`)
+		case "Bearer secondary":
+			secondaryCalls.Add(1)
+			fmt.Fprint(w, `{"id":"ok","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+		default:
+			t.Error("dispatched using a key without a matching grant")
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer upstream.Close()
+	config := model.DefaultGroupRelayConfigForMode(model.GroupModeScore)
+	config.MaxTotalAttempts = 2
+	env := newRelayGroupDialect(t, upstream.URL, model.ProtocolOpenAIChatCompletion, model.MediaKindText, 1, config,
+		model.DialectGeneric, []model.ChannelKeyConfig{
+			{Name: "primary", Key: "primary", Enabled: true, Priority: 1},
+			{Name: "ungranted", Key: "ungranted", Enabled: true, Priority: 2},
+			{Name: "secondary", Key: "secondary", Enabled: true, Priority: 3},
+		})
+	group := setScoreTestGroup(t, env, config)
+	item := group.Items[0]
+	scope := model.Scope{ID: env.userID, Role: model.RoleAdmin}
+	detail, err := op.ChannelDetailGet(item.ChannelID, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail.KeyRotationStrategy = model.KeyRotationGrantPool
+	detail.Grants = append(detail.Grants, model.ChannelGrantConfig{
+		ModelName: item.ModelName, KeyName: "secondary", Protocols: model.ProtocolOpenAIChatCompletion,
+	})
+	if _, err := op.ChannelUpdate(&detail, scope, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for index := 0; index < 3; index++ {
+		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi %d"}]}`, env.group, index)
+		response := forwardRequest(llm.APIFormatOpenAIChatCompletion, env.userID, body)
+		if response.Code != http.StatusOK {
+			t.Fatalf("request %d returned %d: %s", index, response.Code, response.Body.String())
+		}
+	}
+	if primaryCalls.Load() != 1 || secondaryCalls.Load() != 3 || op.ChannelQuotaPaused(item.ChannelID) {
+		t.Fatalf("wrong failover: primary=%d secondary=%d channel paused=%v",
+			primaryCalls.Load(), secondaryCalls.Load(), op.ChannelQuotaPaused(item.ChannelID))
 	}
 }

@@ -1733,7 +1733,8 @@
             "geminiCredentialHint": "This channel requires credentials authorized with the Antigravity client. Old Gemini CLI credentials return 403 (missing scope).",
             "egressWeightHint": "Weight is only a tie-breaker: it decides the order when two egresses have exactly the same measured score (the higher one goes first). It does not split traffic by ratio.",
             "keyRotation": "Credential rotation",
-            "keyRotationHint": "Applies to subscription channels. Round-robin cycles through available keys, random picks one, and failover prefers the highest-priority available key. Standard API channels use the key assigned to each grant.",
+            "keyRotationHint": "Subscription channels support round-robin, random, and failover. Standard API channels can opt into rotating across keys granted for the same model and protocols on ordinary text requests. Use this with independent key quotas.",
+            "keyRotationGrantPool": "Round-robin across granted keys",
             "keyRotationRoundrobin": "Round-robin",
             "keyRotationRandom": "Random",
             "keyRotationFailover": "Failover"

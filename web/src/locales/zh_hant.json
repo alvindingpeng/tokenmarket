@@ -1733,7 +1733,8 @@
             "geminiCredentialHint": "該渠道需使用 Antigravity 授權的憑據。舊 Gemini CLI 憑據會 403 (缺少 scope)。",
             "egressWeightHint": "權重只在兩條出口的實測得分完全相同時決定先後(大的先上), 不是流量比例。",
             "keyRotation": "憑據輪換策略",
-            "keyRotationHint": "適用於訂閱渠道。輪詢按順序選擇可用 Key，隨機從可用 Key 中抽取，故障切換優先選擇優先級最高的可用 Key。一般 API 渠道使用授權綁定的 Key。",
+            "keyRotationHint": "訂閱渠道支援輪詢、隨機和故障切換。一般 API 渠道可明確開啟授權 Key 池輪詢，同模型、同協定的已授權 Key 可分攤一般文字請求。僅用於額度獨立的 Key。",
+            "keyRotationGrantPool": "授權 Key 池輪詢",
             "keyRotationRoundrobin": "輪詢",
             "keyRotationRandom": "隨機",
             "keyRotationFailover": "故障切換"

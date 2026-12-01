@@ -182,7 +182,7 @@ export type ChannelDetail = {
 // KeyRotationStrategy 见 ChannelDetail.key_rotation_strategy。
 // 抽成独立类型是为了让它同时被表单状态引用 —— 两处抄一份联合类型的话,
 // 后端加一个策略时漏改的那一处只会在运行时暴露。
-export type KeyRotationStrategy = 'roundrobin' | 'random' | 'failover';
+export type KeyRotationStrategy = 'roundrobin' | 'random' | 'failover' | 'grant_pool_roundrobin';
 
 // ChannelModelStats 是单个渠道模型的累计统计，自带名称与熔断状态。
 // 熔断字段来自渠道模型自身（不是统计表）：count 与熔断共用同一列，熔断触发时清零，

@@ -845,7 +845,7 @@ func hasOtherEligible(group model.Group, excludeItemID int) bool {
 
 // upstreamItemLimited 判断成员是否被**上游 429** 强制标记(可用于放开探测的那种触顶)。
 func upstreamItemLimited(item model.GroupItem) bool {
-	pooled, blocked := subscriptionKeyBlock(item, true)
+	pooled, blocked := rotatingKeyBlock(item, true)
 	if blocked {
 		return true
 	}
@@ -862,7 +862,7 @@ func upstreamItemLimited(item model.GroupItem) bool {
 
 // upstreamItemBlockedByPolicy 判断成员是否因并发或策略配额触顶(这类不该探测)。
 func upstreamItemBlockedByPolicy(item model.GroupItem) bool {
-	pooled, blocked := subscriptionKeyBlock(item, false)
+	pooled, blocked := rotatingKeyBlock(item, false)
 	if blocked {
 		return true
 	}

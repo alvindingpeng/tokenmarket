@@ -22,6 +22,20 @@ func AvailableChannelKeys(channelID int) []model.ChannelKey {
 	return keys
 }
 
+func AvailableRotationKeys(channel model.Channel, modelID int, protocols model.Protocol) []model.ChannelKey {
+	keys := AvailableChannelKeys(channel.ID)
+	if !channel.RotatesGrantedKeys() {
+		return keys
+	}
+	granted := make(map[int]bool)
+	for _, grant := range channelGrantCache.GetAll() {
+		if grant.ChannelModelID == modelID && grant.Protocols&protocols == protocols {
+			granted[grant.ChannelKeyID] = true
+		}
+	}
+	return slices.DeleteFunc(keys, func(key model.ChannelKey) bool { return !granted[key.ID] })
+}
+
 // ChannelKeysByChannel 返回一个渠道的全部凭据(含已停用), 供按凭据名或凭据 ID 反查凭据的调用方使用,
 // 例如生视频任务归属: 创建时记下实际凭据 ID, 查询与取消时按它还原同一把凭据。
 // 返回的副本带凭据明文, 只能用于构造上游请求: 严禁写入持久化记录、日志或 API 响应。

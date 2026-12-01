@@ -86,8 +86,8 @@ func marketChannelOf(grant model.ChannelGrant, parts grantParts) model.MarketCha
 		ChannelGrantID: grant.ID,
 		ChannelModelID: grant.ChannelModelID,
 		ChannelCode:    grantDisplayName(parts.Channel),
-		Available:      grantAvailability(parts, fxOK),
-		StatusReason:   marketStatusReason(parts, fxOK),
+		Available:      grantAvailability(grant, parts, fxOK),
+		StatusReason:   marketStatusReason(grant, parts, fxOK),
 		UserPrice:      userLLM,
 		UserMedia:      userMedia,
 		Kind:           parts.ChannelModel.Kind,
@@ -102,7 +102,7 @@ func marketChannelOf(grant model.ChannelGrant, parts grantParts) model.MarketCha
 //
 // 优先级的用意: 前四项都让这条挂牌"当前不可用", 用户最该先知道的是最上游的那条原因;
 // 未定价不是不可用(免费模型照常能跑), 只是价格位显示"未定价", 故排最后。
-func marketStatusReason(parts grantParts, fxOK bool) string {
+func marketStatusReason(grant model.ChannelGrant, parts grantParts, fxOK bool) string {
 	switch {
 	case !fxOK:
 		return model.MarketStatusFxMissing
@@ -111,9 +111,9 @@ func marketStatusReason(parts grantParts, fxOK bool) string {
 	case isCircuitBroken(parts.Channel.DisabledUntil):
 		// 渠道级 DisabledUntil 有两重语义: 手动停用之外, 额度暂停(ChannelQuotaPaused)也折进这一列。
 		return model.MarketStatusDisabled
-	case !parts.ChannelKey.Enabled:
+	case !parts.ChannelKey.Enabled && !grantKeyAvailable(grant, parts):
 		return model.MarketStatusKeyDisabled
-	case isCircuitBroken(parts.ChannelKey.DisabledUntil), isCircuitBroken(parts.ChannelModel.DisabledUntil):
+	case !grantKeyAvailable(grant, parts), isCircuitBroken(parts.ChannelModel.DisabledUntil):
 		return model.MarketStatusBreaker
 	case isZeroLLMPrice(parts.ChannelModel.SupplyPrice) && isZeroMediaPrice(parts.ChannelModel.MediaSupply):
 		return model.MarketStatusUnpriced
