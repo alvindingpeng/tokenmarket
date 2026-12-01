@@ -1355,6 +1355,7 @@
         "eventReason": {
             "request_received": "记录请求",
             "waiting_for_upstream": "等待上游容量",
+            "channel_key_switch": "已切换到同渠道的另一把 Key",
             "canary_unavailable": "灰度目标不可用, 已回退",
             "upstream_rate_limited": "上游限流",
             "upstream_admitted": "上游已准入",
@@ -1732,7 +1733,7 @@
             "geminiCredentialHint": "该渠道需使用 Antigravity 授权的凭据。旧 Gemini CLI 凭据会 403 (缺少 scope)。",
             "egressWeightHint": "权重只在两条出口的实测得分完全相同时决定先后(大的先上), 不是流量比例。",
             "keyRotation": "凭据轮换策略",
-            "keyRotationHint": "同一渠道内多份凭据按请求如何挑选。轮询: 按顺序分摊, 负载最均匀。随机: 同样分摊但没有顺序, 上游按凭据限流时更合适。故障切换: 固定先用第一份, 只有在它被熔断禁用后才换下一份。",
+            "keyRotationHint": "适用于订阅渠道。轮询按顺序选择可用 Key，随机从可用 Key 中抽取，故障切换优先选择优先级最高的可用 Key。普通 API 渠道使用授权绑定的 Key。",
             "keyRotationRoundrobin": "轮询",
             "keyRotationRandom": "随机",
             "keyRotationFailover": "故障切换"

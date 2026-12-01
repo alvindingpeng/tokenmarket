@@ -5,6 +5,7 @@ import (
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
 	"github.com/alvindingpeng/switchyard/internal/ratelimit"
+	"slices"
 )
 
 // limiter 进程内 RPM/TPM 限流器; 策略解析走系统设置与限流策略表, 越具体越优先。
@@ -49,6 +50,36 @@ func upstreamRateScopes(channelID, channelKeyID, channelModelID int, modelName s
 // upstreamItemScopes 选路侧按成员快照构造上游范围, 用于跳过受限成员。
 func upstreamItemScopes(item model.GroupItem) []ratelimit.Scope {
 	return upstreamRateScopes(item.ChannelID, item.ChannelKeyID, item.ChannelModelID, item.ModelName)
+}
+
+func subscriptionKey(channel model.Channel, item model.GroupItem, skipped map[int]bool, allowProbe bool) *model.ChannelKey {
+	keys := op.AvailableChannelKeys(channel.ID)
+	keys = slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
+		scope := ratelimit.Scope{Kind: model.RateScopeChannelKey, ID: key.ID, Model: item.ModelName}
+		return skipped[key.ID] || (limiter.Blocked(scope) && !(allowProbe && limiter.ForcedBlocked(scope)))
+	})
+	return op.PickChannelKey(channel.ID, channel.KeyRotationStrategy, keys)
+}
+
+func subscriptionKeyBlock(item model.GroupItem, forced bool) (bool, bool) {
+	channel, err := op.ChannelGet(item.ChannelID)
+	if err != nil || !channel.Dialect.Subscribable() {
+		return false, false
+	}
+	keys := op.AvailableChannelKeys(item.ChannelID)
+	if len(keys) == 0 {
+		return true, false
+	}
+	hasForced := false
+	for _, key := range keys {
+		scope := ratelimit.Scope{Kind: model.RateScopeChannelKey, ID: key.ID, Model: item.ModelName}
+		keyForced := limiter.ForcedBlocked(scope)
+		hasForced = hasForced || keyForced
+		if !limiter.Blocked(scope) {
+			return true, false
+		}
+	}
+	return true, forced == hasForced
 }
 
 // estimateTokens 估算本次请求的输入与输出 token 数, 用于限流预留; 结束时按真实用量结算。

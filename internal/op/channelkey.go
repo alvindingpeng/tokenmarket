@@ -1,10 +1,26 @@
 package op
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
 )
+
+func AvailableChannelKeys(channelID int) []model.ChannelKey {
+	keys := ChannelKeysByChannel(channelID)
+	keys = slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
+		return !key.Enabled || isCircuitBroken(key.DisabledUntil)
+	})
+	slices.SortFunc(keys, func(left, right model.ChannelKey) int {
+		if order := cmp.Compare(left.Priority, right.Priority); order != 0 {
+			return order
+		}
+		return cmp.Compare(left.ID, right.ID)
+	})
+	return keys
+}
 
 // ChannelKeysByChannel 返回一个渠道的全部凭据(含已停用), 供按凭据名或凭据 ID 反查凭据的调用方使用,
 // 例如生视频任务归属: 创建时记下实际凭据 ID, 查询与取消时按它还原同一把凭据。

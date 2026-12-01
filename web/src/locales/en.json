@@ -1355,6 +1355,7 @@
         "eventReason": {
             "request_received": "Request recorded",
             "waiting_for_upstream": "Waiting for upstream capacity",
+            "channel_key_switch": "Switched to another key in the same channel",
             "canary_unavailable": "Canary target unavailable, fell back",
             "upstream_rate_limited": "Upstream rate limited",
             "upstream_admitted": "Admitted by upstream",
@@ -1732,7 +1733,7 @@
             "geminiCredentialHint": "This channel requires credentials authorized with the Antigravity client. Old Gemini CLI credentials return 403 (missing scope).",
             "egressWeightHint": "Weight is only a tie-breaker: it decides the order when two egresses have exactly the same measured score (the higher one goes first). It does not split traffic by ratio.",
             "keyRotation": "Credential rotation",
-            "keyRotationHint": "How this channel picks among its credentials per request. Round-robin: in order, spreads load evenly. Random: same spread without ordering, better when upstream throttles per credential. Failover: always the first credential, and the next only after the current one is disabled by the breaker.",
+            "keyRotationHint": "Applies to subscription channels. Round-robin cycles through available keys, random picks one, and failover prefers the highest-priority available key. Standard API channels use the key assigned to each grant.",
             "keyRotationRoundrobin": "Round-robin",
             "keyRotationRandom": "Random",
             "keyRotationFailover": "Failover"

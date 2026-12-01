@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueryClient } from '@tanstack/react-query';
 import { renderSSR } from '@/test/ssr';
 import { UpstreamBillsSection } from './UpstreamBillsSection';
@@ -13,6 +13,13 @@ import { UpstreamBillsSection } from './UpstreamBillsSection';
 // 默认月份随当天变化, 用固定的 period 免得测试跨月飘。
 const PERIOD = '202611';
 const billsKey = ['upstream-bills', 0, PERIOD] as const;
+
+beforeEach(() => {
+    vi.setSystemTime(new Date('2026-11-15T12:00:00Z'));
+});
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 function seed(client: QueryClient, state: { data?: unknown; error?: Error }) {
     client.setDefaultOptions({ queries: { retryOnMount: false } });

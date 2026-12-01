@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
@@ -105,5 +106,47 @@ func TestGenericChannelKeepsGrantBoundKey(t *testing.T) {
 	}
 	if !strings.Contains(received[0], "token-one") {
 		t.Fatalf("普通渠道应使用授权绑定的 account-1, 实际 %q", received[0])
+	}
+}
+
+func TestSubscriptionSwitchesKeyWithinRequest(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusPaymentRequired} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var primaryCalls, secondaryCalls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Header.Get("Authorization") == "Bearer primary" {
+					primaryCalls.Add(1)
+					w.WriteHeader(status)
+					fmt.Fprint(w, `{"error":{"message":"upstream rejected request"}}`)
+					return
+				}
+				if r.Header.Get("Authorization") != "Bearer secondary" {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				secondaryCalls.Add(1)
+				fmt.Fprint(w, `{"id":"ok","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+			}))
+			defer upstream.Close()
+			config := model.DefaultGroupRelayConfigForMode(model.GroupModeScore)
+			config.MaxTotalAttempts = 2
+			env := newRelayGroupDialect(t, upstream.URL, model.ProtocolOpenAIChatCompletion, model.MediaKindText, 1, config,
+				model.DialectSubscription, []model.ChannelKeyConfig{
+					{Name: "primary", Key: "primary", Enabled: true, Priority: 1},
+					{Name: "secondary", Key: "secondary", Enabled: true, Priority: 2},
+				})
+			setScoreTestGroup(t, env, config)
+			for index := 0; index < 2; index++ {
+				body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi %d"}]}`, env.group, index)
+				response := forwardRequest(llm.APIFormatOpenAIChatCompletion, env.userID, body)
+				if response.Code != http.StatusOK {
+					t.Fatalf("request %d returned %d: %s", index, response.Code, response.Body.String())
+				}
+			}
+			if primaryCalls.Load() != 1 || secondaryCalls.Load() != 2 {
+				t.Fatalf("dispatch counts: primary=%d secondary=%d", primaryCalls.Load(), secondaryCalls.Load())
+			}
+		})
 	}
 }

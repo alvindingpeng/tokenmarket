@@ -47,8 +47,15 @@ func grantPartsOf(grant model.ChannelGrant) (grantParts, bool) {
 func grantAvailability(parts grantParts, fxOK bool) bool {
 	return fxOK &&
 		parts.Channel.Enabled && !isCircuitBroken(parts.Channel.DisabledUntil) &&
-		parts.ChannelKey.Enabled && !isCircuitBroken(parts.ChannelKey.DisabledUntil) &&
+		grantKeyAvailable(parts) &&
 		!isCircuitBroken(parts.ChannelModel.DisabledUntil)
+}
+
+func grantKeyAvailable(parts grantParts) bool {
+	if !parts.Channel.Dialect.Subscribable() {
+		return parts.ChannelKey.Enabled && !isCircuitBroken(parts.ChannelKey.DisabledUntil)
+	}
+	return len(AvailableChannelKeys(parts.Channel.ID)) != 0
 }
 
 // grantDisplayName 返回授权的渠道展示名: 已发布渠道一律显示发布唯一编码(#1001 形式),

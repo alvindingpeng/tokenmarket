@@ -34,10 +34,10 @@ func reserveStandby(group model.Group) (model.Group, model.GroupItem) {
 	return group, model.GroupItem{}
 }
 
-func (s *standbyRetry) record(item model.GroupItem, class ErrorClass, err error) {
+func (s *standbyRetry) record(item model.GroupItem, class ErrorClass, err error, pooled bool) {
 	s.failures++
 	s.lastError = err
-	s.failed.exclude(item, class == ErrorClassQuota)
+	s.failed.exclude(item, class == ErrorClassQuota && !pooled)
 }
 
 func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protocol model.Protocol, body []byte, input, output int64, active bool) bool {
@@ -79,4 +79,27 @@ func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protoco
 		return !exceeded
 	}
 	return reason == ""
+}
+
+func canReplayWithAnotherKey(body []byte, protocol model.Protocol) bool {
+	switch protocol {
+	case model.ProtocolOpenAIResponse:
+		if gjson.GetBytes(body, "previous_response_id").Exists() || gjson.GetBytes(body, "conversation").Exists() {
+			return false
+		}
+		for _, part := range gjson.GetBytes(body, "input").Array() {
+			if part.Get("encrypted_content").Exists() {
+				return false
+			}
+		}
+	case model.ProtocolAnthropicMessage:
+		for _, message := range gjson.GetBytes(body, "messages").Array() {
+			for _, block := range message.Get("content").Array() {
+				if kind := block.Get("type").String(); kind == "thinking" || kind == "redacted_thinking" {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }

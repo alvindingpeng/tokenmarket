@@ -752,7 +752,8 @@ func ChannelGrantGet(id int) (model.ChannelGrant, error) {
 	if !ok {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d not found", grant.ChannelKeyID)
 	}
-	if !channelKey.Enabled {
+	channel, _ := channelCache.Get(channelModel.ChannelID)
+	if !channelKey.Enabled && !channel.Dialect.Subscribable() {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d is disabled", channelKey.ID)
 	}
 	grant.ChannelModel = &channelModel
@@ -1678,15 +1679,22 @@ func SelectChannelKey(channelID int, strategy string) (*model.ChannelKey, error)
 		return nil, fmt.Errorf("no available keys for channel %d", channelID)
 	}
 
+	return PickChannelKey(channelID, strategy, keys), nil
+}
+
+func PickChannelKey(channelID int, strategy string, keys []model.ChannelKey) *model.ChannelKey {
+	if len(keys) == 0 {
+		return nil
+	}
 	switch strategy {
 	case "failover":
 		// 故障切换: 返回优先级最高（priority 最小）且未熔断的第一个 key
-		return &keys[0], nil
+		return &keys[0]
 
 	case "random":
 		// 随机: 从可用 keys 中随机选择
 		idx := mathrand.Intn(len(keys))
-		return &keys[idx], nil
+		return &keys[idx]
 
 	case "roundrobin":
 		fallthrough
@@ -1695,8 +1703,8 @@ func SelectChannelKey(channelID int, strategy string) (*model.ChannelKey, error)
 		// 为避免跨实例状态同步，使用简单的本地计数器
 		val, _ := keyRotationCounters.LoadOrStore(channelID, new(uint64))
 		counter := val.(*uint64)
-		idx := int(atomic.AddUint64(counter, 1) % uint64(len(keys)))
-		return &keys[idx], nil
+		idx := int((atomic.AddUint64(counter, 1) - 1) % uint64(len(keys)))
+		return &keys[idx]
 	}
 }
 
@@ -1792,10 +1800,14 @@ func RecordChannelKeyError(channelKeyID int, errorType string) {
 // 只有探测成功才清零。留着旧计数等于"这个人以后再也不许被自动探测" —— 探了 3 次没探通的成员
 // 一旦再次崩溃, 熔断时长按 trips 指数翻到 60 分钟上限, 而且没有探活帮它提前恢复,
 // 只能等人来手动解锁。而"成功一次"就是这个成员已经恢复的直接证据, 更没理由留着探测计数。
-func ResetChannelKeyErrors(channelKeyID int) {
+func ResetChannelKeyErrors(channelKeyID int, startedAt ...time.Time) {
 	channelBreakerWriteMu.Lock()
 	defer channelBreakerWriteMu.Unlock()
-	result := db.GetDB().Model(&model.ChannelKey{}).Where("id = ?", channelKeyID).Updates(map[string]interface{}{
+	query := db.GetDB().Model(&model.ChannelKey{}).Where("id = ?", channelKeyID)
+	if len(startedAt) != 0 {
+		query = query.Where("last_error_at IS NULL OR last_error_at < ?", startedAt[0])
+	}
+	result := query.Updates(map[string]interface{}{
 		"error_count":    0,
 		"breaker_trips":  0,
 		"disabled_until": nil,
