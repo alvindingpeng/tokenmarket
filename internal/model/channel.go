@@ -327,7 +327,8 @@ type CustomHeader struct {
 // 且探测用的地址, 路径, 代理与过滤表达式必须与保存后生效的完全一致, 收同一份即可; 探测用不上的字段忽略即可。
 // 不指定协议: 一次探测同时试 OpenAI 与 Anthropic 两侧, 协议支持情况由各侧的响应决定。
 type ChannelFetchModelRequest struct {
-	Channel ChannelConfig `json:"channel"` // 用于拉取的渠道配置, 提供地址, 路径, 代理与 Header。
+	VerifyAnthropicModel string        `json:"verify_anthropic_model,omitempty" binding:"max=255"`
+	Channel              ChannelConfig `json:"channel"` // 用于拉取的渠道配置, 提供地址, 路径, 代理与 Header。
 	// 新填的凭据由表单提供。已保存的凭据通过 ChannelID + KeyName 引用。
 	Key       string `json:"key,omitempty"`
 	ChannelID int    `json:"channel_id,omitempty"` // 渠道 ID。

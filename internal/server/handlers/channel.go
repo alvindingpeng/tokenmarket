@@ -608,11 +608,16 @@ func fetchModel(c *gin.Context) {
 		return
 	}
 	request.Key = strings.TrimSpace(request.Key)
+	request.VerifyAnthropicModel = strings.TrimSpace(request.VerifyAnthropicModel)
 	request.KeyName = strings.TrimSpace(request.KeyName)
 	request.APISecret = strings.TrimSpace(request.APISecret)
 	target := request.Channel
 	legacySubscription := target.Dialect.Subscribable() && request.Key == ""
 	saved := request.KeyName != "" || legacySubscription
+	if request.VerifyAnthropicModel != "" && request.KeyName == "" {
+		resp.Error(c, http.StatusBadRequest, "Anthropic verification requires a named saved credential")
+		return
+	}
 	var channel model.Channel
 	var key model.ChannelKey
 	if saved {
@@ -682,6 +687,10 @@ func fetchModel(c *gin.Context) {
 		return
 	}
 
+	if request.VerifyAnthropicModel != "" {
+		verifyChannelAnthropic(c, client, channel, key, request.VerifyAnthropicModel)
+		return
+	}
 	fetched, err := op.ProbeChannelKey(client, target, key, ctx)
 	if err != nil {
 		if errors.Is(err, op.ErrProbeBaseURLRequired) || errors.Is(err, op.ErrProbeInvalidFilter) {

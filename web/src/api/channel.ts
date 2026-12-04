@@ -294,6 +294,7 @@ type FetchModelRequest = {
     key?: string;
     channel_id?: number;
     key_name?: string;
+    verify_anthropic_model?: string;
     // 讯飞星火签名所需凭据；通用渠道保持可选以兼容旧探测接口。
     app_id?: string;
     api_secret?: string;

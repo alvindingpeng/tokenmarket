@@ -171,13 +171,14 @@ func openAPIAdminSchemas() gin.H {
 		})),
 
 		"ChannelFetchModelRequest": object(gin.H{
-			"channel":    ref("ChannelConfig"),
-			"key":        fieldString("草稿探测用的新 Key"),
-			"channel_id": gin.H{"type": "integer", "description": "已保存的渠道 ID"},
-			"key_name":   fieldString("已保存的渠道凭据名称"),
-			"app_id":     fieldString("讯飞 App ID; Spark 渠道使用"),
-			"api_secret": fieldString("讯飞 API Secret; Spark 渠道使用"),
-			"domain":     fieldString("讯飞 Domain; Spark 渠道使用"),
+			"verify_anthropic_model": fieldString("对已保存的模型与指定凭据执行一次 Anthropic Messages 短文本实测"),
+			"channel":                ref("ChannelConfig"),
+			"key":                    fieldString("草稿探测用的新 Key"),
+			"channel_id":             gin.H{"type": "integer", "description": "已保存的渠道 ID"},
+			"key_name":               fieldString("已保存的渠道凭据名称"),
+			"app_id":                 fieldString("讯飞 App ID; Spark 渠道使用"),
+			"api_secret":             fieldString("讯飞 API Secret; Spark 渠道使用"),
+			"domain":                 fieldString("讯飞 Domain; Spark 渠道使用"),
 		}),
 
 		"ChannelFetchModel": object(gin.H{

@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Eraser, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Eraser, FlaskConical, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
+import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
-import { Protocol } from '@/api/channel';
+import { Protocol, useFetchModel } from '@/api/channel';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -88,10 +89,37 @@ function GrantCells({ state, setState, models, keyNames, remove, icon: Icon, tip
 // 协议位全为空即该授权不存在, 提交时被丢弃。
 export function FormGrants({ state, setState }: {
     state: ChannelFormState;
-    setState: (next: ChannelFormState) => void;
+    setState: Dispatch<SetStateAction<ChannelFormState>>;
 }) {
     const t = useTranslations('channel.form');
     const { probe, pendingKey } = useModelProbe();
+    const verifyAnthropic = useFetchModel();
+
+    const verifyModelKey = async (modelName: string, channelKey: ChannelFormState['keys'][number]) => {
+        if (!channelKey.savedName || !state.channel_id) return;
+        try {
+            const result = await verifyAnthropic.mutateAsync({
+                channel_id: state.channel_id,
+                key_name: channelKey.savedName,
+                verify_anthropic_model: modelName,
+            });
+            if (!result.some((model) => model.name === modelName && (model.protocols & Protocol.AnthropicMessage) !== 0)) {
+                toast.error(t('verifyAnthropicFailed'));
+                return;
+            }
+            setState((current) => {
+                if (!current.models.includes(modelName) || !current.keys.some((key) =>
+                    key.name === channelKey.name && key.savedName === channelKey.savedName && key.key === channelKey.key)) return current;
+                const grants = new Map(current.grants);
+                const id = grantKey(modelName, channelKey.name);
+                grants.set(id, (grants.get(id) ?? 0) | Protocol.AnthropicMessage);
+                return { ...current, grants };
+            });
+            toast.success(t('verifyAnthropicPassed'));
+        } catch (error) {
+            toast.error(t('verifyAnthropicFailed'), { description: String(error) });
+        }
+    };
     // 模型级自动添加条件: 与模型页共用同一份数据, 在这里就地编辑, 不必切页面。
     const { data: autoAddRules } = useModelAutoAddRules();
     const [expanded, setExpanded] = useState<Set<string>>(new Set()); // 已展开的模型名, 支持同时展开多个。
@@ -273,6 +301,16 @@ export function FormGrants({ state, setState }: {
                                             className={`flex items-center gap-1 pl-9 pr-3 py-1.5 bg-muted/20 ${protocols === 0 ? 'opacity-45' : ''}`}
                                         >
                                             <span className="flex-1 text-xs text-muted-foreground truncate">{channelKey.name}</span>
+                                            {(!state.dialect || state.dialect === 'generic') && state.channel_id && channelKey.savedName && channelKey.enabled && channelKey.key.includes('••••') && (
+                                                <IconButton
+                                                    onClick={() => void verifyModelKey(modelName, channelKey)}
+                                                    disabled={verifyAnthropic.isPending || pendingKey !== null}
+                                                    className="size-6 shrink-0"
+                                                    tip={t('verifyAnthropic')}
+                                                >
+                                                    <FlaskConical className="size-3.5" />
+                                                </IconButton>
+                                            )}
                                             <GrantCells
                                                 state={state} setState={setState}
                                                 models={[modelName]} keyNames={[channelKey.name]}
