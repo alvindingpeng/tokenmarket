@@ -20,6 +20,9 @@ func TestProbeAnthropicTextRequiresNativeResponseFromSelectedKey(t *testing.T) {
 		pass   bool
 	}{
 		{"native", 200, `{"type":"message","content":[{"type":"text","text":"OK"}]}`, true},
+		{"thinking and text", 200, `{"type":"message","content":[{"type":"thinking","thinking":"reasoning"},{"type":"text","text":"OK"}]}`, true},
+		{"thinking only", 200, `{"type":"message","stop_reason":"max_tokens","content":[{"type":"thinking","thinking":"reasoning"}]}`, false},
+		{"empty at token limit", 200, `{"type":"message","stop_reason":"max_tokens","content":[]}`, false},
 		{"wrong protocol", 200, `{"choices":[{"message":{"content":"OK"}}]}`, false},
 		{"denied", 403, `{"error":"test-secret"}`, false},
 	} {
@@ -32,7 +35,7 @@ func TestProbeAnthropicTextRequiresNativeResponseFromSelectedKey(t *testing.T) {
 					Model     string
 					MaxTokens int `json:"max_tokens"`
 				}
-				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Model != "test-model" || payload.MaxTokens != 16 {
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Model != "test-model" || payload.MaxTokens != 128 {
 					t.Errorf("invalid bounded probe payload: %+v", payload)
 				}
 				w.WriteHeader(test.status)

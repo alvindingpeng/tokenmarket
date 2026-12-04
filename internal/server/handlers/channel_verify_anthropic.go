@@ -62,18 +62,30 @@ func probeAnthropicText(ctx context.Context, client *http.Client, channel model.
 	probeClient := *client
 	probeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	body, err := postToolProbe(ctx, &probeClient, endpoint, channel, model.ChannelKeyToken(key), map[string]any{
-		"model": name, "max_tokens": 16, "stream": false,
+		"model": name, "max_tokens": 128, "stream": false,
 		"messages": []map[string]string{{"role": "user", "content": "Reply OK."}},
 	}, model.ProtocolAnthropicMessage)
 	if err != nil {
 		return fmt.Errorf("Anthropic Messages request failed for this key and model")
 	}
 	var reply struct {
-		Type string `json:"type"`
-		anthropicProbeMessage
+		Type       string `json:"type"`
+		StopReason string `json:"stop_reason"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
 	}
-	if json.Unmarshal(body, &reply) != nil || reply.Type != "message" || strings.TrimSpace(probeText(reply.Content)) == "" {
+	if json.Unmarshal(body, &reply) != nil || reply.Type != "message" {
 		return fmt.Errorf("upstream did not return an Anthropic text message")
 	}
-	return nil
+	for _, block := range reply.Content {
+		if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
+			return nil
+		}
+	}
+	if reply.StopReason == "max_tokens" {
+		return fmt.Errorf("Anthropic Messages accepted the request but reached the probe token limit before returning text")
+	}
+	return fmt.Errorf("Anthropic Messages accepted the request but returned no text")
 }
