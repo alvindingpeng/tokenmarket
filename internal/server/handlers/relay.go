@@ -45,5 +45,17 @@ func init() {
 		AddRoute(
 			router.NewRoute("/videos/:id", http.MethodDelete).
 				Handle(relay.ForwardVideoTask(true)),
+		).
+		AddRoute(
+			router.NewRoute("/embeddings", http.MethodPost).
+				Handle(relay.ForwardEmbedding()),
+		).
+		AddRoute(
+			router.NewRoute("/audio/speech", http.MethodPost).
+				Handle(relay.ForwardAudioSpeech()),
+		).
+		AddRoute(
+			router.NewRoute("/audio/transcriptions", http.MethodPost).
+				Handle(relay.ForwardAudioTranscription()),
 		)
 }

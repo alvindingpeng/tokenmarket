@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2, Download, ChartColumn } from 'lucide-react';
+import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2, Download, ChartColumn, Terminal } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
@@ -37,6 +37,7 @@ import { downloadFile, isStepUpRequired } from '@/api/client';
 import { formatPlainMoney } from '@/lib/money';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { buildUsageChartData, hasUsageSamples, usageDaysSince } from './apiKeyUsageChart';
+import { APIKeyQuickstart } from './APIKeyQuickstart';
 
 function toExpireAt(date: Date, time: string): number {
     const t = /^\d{2}:\d{2}$/.test(time) ? time : '00:00';
@@ -678,6 +679,7 @@ function APIKeyKeyItem({
     editLayoutId,
     deleteLayoutId,
     onViewStats,
+    onQuickstart,
     onEdit,
     onDelete,
     isDeleting,
@@ -687,6 +689,7 @@ function APIKeyKeyItem({
     editLayoutId: string;
     deleteLayoutId: string;
     onViewStats: () => void;
+    onQuickstart: () => void;
     onEdit: () => void;
     onDelete: () => void;
     isDeleting: boolean;
@@ -710,6 +713,15 @@ function APIKeyKeyItem({
             </div>
 
             <div className="flex items-center gap-1.5">
+                <button
+                    type="button"
+                    onClick={onQuickstart}
+                    title={t('apiKey.quickstart.title')}
+                    aria-label={t('apiKey.quickstart.title')}
+                    className="flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95"
+                >
+                    <Terminal className="size-4" />
+                </button>
                 <motion.button
                     type="button"
                     layoutId={statsLayoutId}
@@ -770,13 +782,14 @@ function APIKeyKeyItem({
  */
 function APIKeyCreatedCard({ apiKey, onClose }: { apiKey: APIKey; onClose: () => void }) {
     const t = useTranslations('setting');
+    const [showQuickstart, setShowQuickstart] = useState(true);
     return (
         <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-            className="fixed left-1/2 top-1/2 z-50 flex w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-3xl border border-border bg-card p-5"
+            className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl"
         >
             <div className="flex items-center gap-2">
                 <KeyRound className="size-4 text-primary" />
@@ -796,6 +809,26 @@ function APIKeyCreatedCard({ apiKey, onClose }: { apiKey: APIKey; onClose: () =>
             </div>
 
             <p className="text-xs text-muted-foreground">{t('apiKey.created.warning')}</p>
+
+            <button
+                type="button"
+                onClick={() => setShowQuickstart((prev) => !prev)}
+                className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+            >
+                <span className="flex items-center gap-1.5">
+                    <Terminal className="size-3.5 text-primary" />
+                    {t('apiKey.quickstart.title')}
+                </span>
+                <span className="text-muted-foreground">{showQuickstart ? '−' : '+'}</span>
+            </button>
+
+            {showQuickstart && (
+                <APIKeyQuickstart
+                    inline
+                    apiKeyValue={apiKey.api_key}
+                    defaultModel={apiKey.supported_models?.[0]}
+                />
+            )}
 
             <button
                 type="button"
@@ -836,6 +869,7 @@ function APIKeyPanelBase({
 
     const [isAdding, setIsAdding] = useState(false);
     const [createdKey, setCreatedKey] = useState<APIKey | null>(null);
+    const [quickstartKey, setQuickstartKey] = useState<APIKey | null>(null);
     const [viewingStats, setViewingStats] = useState<APIKey | null>(null);
     const [editingKey, setEditingKey] = useState<APIKey | null>(null);
     const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -859,11 +893,12 @@ function APIKeyPanelBase({
     const closeAllOverlays = () => {
         setIsAdding(false);
         setCreatedKey(null);
+        setQuickstartKey(null);
         setViewingStats(null);
         setEditingKey(null);
     };
 
-    const disabledHeaderActions = createAPIKey.isPending || isAdding || !!viewingStats || !!editingKey;
+    const disabledHeaderActions = createAPIKey.isPending || isAdding || !!viewingStats || !!editingKey || !!quickstartKey;
 
     const handleCreate = (data: APIKeyFormData) => {
         createAPIKey.mutate(toAPIKeyCreatePayload(data), {
@@ -967,6 +1002,23 @@ function APIKeyPanelBase({
                 )}
             </AnimatePresence>
 
+            <AnimatePresence>
+                {quickstartKey && (
+                    <motion.div
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.18 } }}
+                        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl"
+                    >
+                        <APIKeyQuickstart
+                            apiKeyName={quickstartKey.name}
+                            defaultModel={quickstartKey.supported_models?.[0]}
+                            onClose={() => setQuickstartKey(null)}
+                        />
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
             <div className={listClassName}>
                 {apiKeysLoading ? (
                     <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
@@ -996,6 +1048,10 @@ function APIKeyPanelBase({
                                     onViewStats={() => {
                                         closeAllOverlays();
                                         setViewingStats(apiKey);
+                                    }}
+                                    onQuickstart={() => {
+                                        closeAllOverlays();
+                                        setQuickstartKey(apiKey);
                                     }}
                                     onEdit={() => {
                                         closeAllOverlays();

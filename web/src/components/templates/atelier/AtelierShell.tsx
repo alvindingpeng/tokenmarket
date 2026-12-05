@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { LayoutGrid, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { LayoutGrid, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import Logo from '@/components/modules/logo';
 import { LanguageSwitch } from '@/components/language-switch';
@@ -9,6 +9,7 @@ import { NotificationBell } from '@/components/modules/notification/Notification
 import { SiteBanners } from '@/components/site-banners';
 import { BalanceLowBanner } from '@/components/balance-low-banner';
 import { navItemsFor, useAppStore, type Page } from '@/stores/app';
+import { useCommandPaletteStore } from '@/stores/command-palette';
 import { useAuthStore } from '@/api/user';
 import { preloadPage } from '@/lib/page-preload';
 import { cn } from '@/lib/utils';
@@ -16,7 +17,7 @@ import { cn } from '@/lib/utils';
 type NavGroupId = 'overview' | 'infrastructure' | 'billing' | 'operations';
 
 const GROUP_PAGE_MAP: { id: NavGroupId; pages: Page[] }[] = [
-    { id: 'overview', pages: ['home', 'market', 'analytics'] },
+    { id: 'overview', pages: ['home', 'market', 'playground', 'analytics'] },
     { id: 'infrastructure', pages: ['channel', 'accounts', 'group', 'model', 'ops', 'share'] },
     { id: 'billing', pages: ['wallet', 'withdrawals', 'billing', 'apikey'] },
     { id: 'operations', pages: ['log', 'notification', 'webhook', 'tickets', 'setting'] },
@@ -273,6 +274,15 @@ export function AtelierShell({ children, actions }: { children: ReactNode; actio
                     </div>
 
                     <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:ml-0 sm:gap-2">
+                        <button
+                            type="button"
+                            onClick={() => useCommandPaletteStore.getState().setOpen(true)}
+                            aria-label="Command Palette"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-background/80 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                            <Search className="size-3.5" />
+                            <kbd className="hidden font-mono text-[10px] sm:inline-block">⌘K</kbd>
+                        </button>
                         <NotificationBell />
                         <LanguageSwitch />
                         <TemplateSwitch variant="header" />

@@ -38,6 +38,8 @@ import { ledgerKindOptions } from '@/lib/ledger-kinds';
 import { BalanceAlertSettings } from './BalanceAlertSettings';
 import { BalanceAlertHistory } from './BalanceAlertHistory';
 import { MyBudgetsCard } from './MyBudgetsCard';
+import { QuotaPacksCard } from './QuotaPacksCard';
+import { ReferralCard } from './ReferralCard';
 import { amountWithPoolCurrency, poolCurrencyOf } from './poolCurrency';
 
 // KINDS 流水筛选项; 空串表示全部。
@@ -683,6 +685,8 @@ export default function Wallet() {
             <BalanceAlertHistory />
 
             <MyBudgetsCard />
+            <QuotaPacksCard />
+            <ReferralCard />
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <Tabs value={tab} onValueChange={setTab}>

@@ -108,6 +108,12 @@ export const SettingKey = {
     // 填写自定义值会覆盖内置默认; client_secret 按加密存储并掩码回显。
     GeminiOAuthClientID: 'gemini_oauth_client_id',
     GeminiOAuthClientSecret: 'gemini_oauth_client_secret',
+
+    // 推荐返佣配置
+    ReferralEnabled: 'referral_enabled',
+    ReferralRegisterBonus: 'referral_register_bonus',
+    ReferralCommissionRate: 'referral_commission_rate',
+    ReferralCommissionCap: 'referral_commission_cap',
 } as const;
 
 /**

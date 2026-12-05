@@ -82,7 +82,7 @@ func updateChannelModelBreakerCache(id int, update func(*model.ChannelModel)) {
 // 已定义的全部协议位, 用于校验提交的协议掩码。
 // 七位都已落地: 视频路由由 internal/server/handlers/relay.go 注册(POST /videos + GET/DELETE /videos/:id),
 // 授权带这一位即按 MediaKindVideo 计费(见 syncChannelModelKind)。协议位落库后不可再变更, 加新位只能顺延。
-const definedProtocols = model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse | model.ProtocolAnthropicMessage | model.ProtocolOpenAIImage | model.ProtocolOpenAIVideo | model.ProtocolXunfeiSparkWS | model.ProtocolGeminiCLI
+const definedProtocols = model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse | model.ProtocolAnthropicMessage | model.ProtocolOpenAIImage | model.ProtocolOpenAIVideo | model.ProtocolXunfeiSparkWS | model.ProtocolGeminiCLI | model.ProtocolOpenAIEmbedding | model.ProtocolOpenAIAudio
 
 // ChannelDetailGet 返回指定渠道的完整配置, 供编辑表单读取; 非归属者按不存在处理。
 func ChannelDetailGet(id int, scope model.Scope) (model.ChannelDetail, error) {
@@ -487,6 +487,15 @@ func normalizeChannelConfig(ctx context.Context, config model.ChannelConfig) (mo
 	// 视频出站由转换器在基路径后拼接 /videos 与 /videos/{id}, 基路径结尾多一个斜杠会拼出双斜杠。
 	// 只填 "/" 表示视频直接挂在域名根下, 去掉后为空是预期结果。
 	config.OpenAIVideoBasePath = strings.TrimSuffix(config.OpenAIVideoBasePath, "/")
+	if config.OpenAIEmbeddingPath, err = normalizedPath(config.OpenAIEmbeddingPath, "/v1/embeddings"); err != nil {
+		return config, err
+	}
+	if config.OpenAIAudioSpeechPath, err = normalizedPath(config.OpenAIAudioSpeechPath, "/v1/audio/speech"); err != nil {
+		return config, err
+	}
+	if config.OpenAIAudioTranscriptionPath, err = normalizedPath(config.OpenAIAudioTranscriptionPath, "/v1/audio/transcriptions"); err != nil {
+		return config, err
+	}
 	if config.AnthropicMessagePath, err = normalizedPath(config.AnthropicMessagePath, "/v1/messages"); err != nil {
 		return config, err
 	}

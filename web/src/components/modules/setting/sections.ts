@@ -12,6 +12,8 @@ export type SettingCardID =
     | 'platform'
     | 'payment'
     | 'llmPrice'
+    | 'referral'
+    | 'quotaPacks'
     | 'log'
     | 'ops'
     | 'auditArchive'
@@ -33,6 +35,8 @@ export const SETTING_CARD_IDS: SettingCardID[] = [
     'platform',
     'payment',
     'llmPrice',
+    'referral',
+    'quotaPacks',
     'log',
     'ops',
     'auditArchive',
@@ -65,7 +69,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
     { id: 'redemption', icon: Ticket, adminOnly: true, cards: [], views: ['redemption'] },
     { id: 'site', icon: Globe, adminOnly: true, cards: ['systemInfo', 'info'], views: [] },
     { id: 'system', icon: Monitor, adminOnly: true, cards: ['system', 'platform'], views: [] },
-    { id: 'billing', icon: CreditCard, adminOnly: true, cards: ['payment', 'llmPrice'], views: [] },
+    { id: 'billing', icon: CreditCard, adminOnly: true, cards: ['payment', 'llmPrice', 'referral', 'quotaPacks'], views: [] },
     { id: 'ops', icon: HeartPulse, adminOnly: true, cards: ['log', 'ops', 'auditArchive', 'billingRetention', 'tierPolicies', 'backup', 'channel'], views: [] },
 ];
 

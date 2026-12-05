@@ -12,6 +12,7 @@ import {
 import { userManageListQueryOptions } from '@/api/usermanage';
 import { AppShell } from '@/components/app-shell';
 import { AtelierShell } from '@/components/templates/atelier/AtelierShell';
+import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LoginForm } from '@/components/modules/login';
 import { LandingPage } from '@/components/modules/landing';
@@ -24,6 +25,7 @@ import { pageImports } from '@/lib/page-preload';
 // 页面和顶栏操作共用 pageImports 中的懒加载模块。
 const Home = lazy(() => pageImports.home().then((module) => ({ default: module.Home })));
 const Market = lazy(() => pageImports.market().then((module) => ({ default: module.Market })));
+const Playground = lazy(() => pageImports.playground().then((module) => ({ default: module.Playground })));
 const Channel = lazy(() => pageImports.channel().then((module) => ({ default: module.Channel })));
 const Accounts = lazy(() => pageImports.accounts().then((module) => ({ default: module.Accounts })));
 const Group = lazy(() => pageImports.group().then((module) => ({ default: module.Group })));
@@ -64,7 +66,12 @@ function InitialLoadingGate({ children }: { children: ReactNode }) {
 // 抽成独立组件是为了让视图状态随登录态自然重置: 退出登录时本分支重新挂载, 直接回到落地页,
 // 无需再用 effect 把状态写回 landing(那会多触发一轮渲染)。
 function GuestEntry() {
-    const [view, setView] = useState<'landing' | 'login'>('landing');
+    const [view, setView] = useState<'landing' | 'login'>(() => {
+        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ref')?.trim()) {
+            return 'login';
+        }
+        return 'landing';
+    });
     return view === 'landing'
         ? <LandingPage onEnter={() => setView('login')} />
         : <LoginForm onBack={() => setView('landing')} />;
@@ -193,6 +200,7 @@ export function AppContainer() {
                             <ErrorBoundary resetKey={visibleItem}>
                                 {visibleItem === 'home' && <Home />}
                                 {visibleItem === 'market' && <Market />}
+                                {visibleItem === 'playground' && <Playground />}
                                 {visibleItem === 'ops' && <Ops />}
                                 {visibleItem === 'share' && <Share />}
                                 {visibleItem === 'wallet' && <Wallet />}
@@ -214,6 +222,7 @@ export function AppContainer() {
                     </AnimatePresence>
                 </InitialLoadingGate>
             </Suspense>
+            <CommandPalette />
         </Shell>
     );
 }

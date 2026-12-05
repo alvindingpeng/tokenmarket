@@ -242,6 +242,12 @@ func ProbeChannelModels(client *http.Client, target model.ChannelConfig, key, ap
 			fetched.Capability = model.MediaKindImage
 			fetched.Source = "keyword"
 		}
+		if matchesEmbeddingModelName(name) {
+			protocols |= model.ProtocolOpenAIEmbedding
+		}
+		if matchesAudioModelName(name) {
+			protocols |= model.ProtocolOpenAIAudio
+		}
 		fetched.Protocols = protocols
 		models = append(models, fetched)
 	}
@@ -330,10 +336,22 @@ func probeGeminiCLIModelsWithProject(client *http.Client, target model.ChannelCo
 // 覆盖 OpenAI dall-e / gpt-image, Black Forest Labs flux, 阿里 seedream/wanx, Google imagen,
 // Stability sd 系列, Midjourney 代理站命名与 recraft / ideogram 等主流供应商。
 var imageModelNamePattern = regexp2.MustCompile(`dall-e|gpt-image|chatgpt-image|image-|imagen|flux|seedream|seededit|wanx|stable-diffusion|sdxl|sd3|midjourney|mj-|ideogram|recraft|playground-v`, regexp2.None)
+var embeddingModelNamePattern = regexp2.MustCompile(`text-embedding|embedding|bge-|e5-|voyage-|jina-embed`, regexp2.IgnoreCase)
+var audioModelNamePattern = regexp2.MustCompile(`whisper|tts-|gpt-4o-transcribe|gpt-4o-mini-tts|sensevoice|cosyvoice`, regexp2.IgnoreCase)
 
 // matchesImageModelName 判断模型名是否命中生图关键词; regexp2 编译失败不可能发生(模式是常量)。
 func matchesImageModelName(name string) bool {
 	matched, err := imageModelNamePattern.MatchString(name)
+	return err == nil && matched
+}
+
+func matchesEmbeddingModelName(name string) bool {
+	matched, err := embeddingModelNamePattern.MatchString(name)
+	return err == nil && matched
+}
+
+func matchesAudioModelName(name string) bool {
+	matched, err := audioModelNamePattern.MatchString(name)
 	return err == nil && matched
 }
 

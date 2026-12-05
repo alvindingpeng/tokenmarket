@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Search } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import Logo from '@/components/modules/logo';
 import { LanguageSwitch } from '@/components/language-switch';
@@ -10,6 +11,7 @@ import { NotificationBell } from '@/components/modules/notification/Notification
 import { SiteBanners } from '@/components/site-banners';
 import { BalanceLowBanner } from '@/components/balance-low-banner';
 import { navItemsFor, useAppStore } from '@/stores/app';
+import { useCommandPaletteStore } from '@/stores/command-palette';
 import { useAuthStore } from '@/api/user';
 import { preloadPage } from '@/lib/page-preload';
 import { useTheme } from '@/provider/theme';
@@ -167,6 +169,15 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                     {actions}
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-x-1 sm:gap-x-2">
+                    <button
+                        type="button"
+                        onClick={() => useCommandPaletteStore.getState().setOpen(true)}
+                        aria-label="Command Palette"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background/80 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <Search className="size-3.5" />
+                        <kbd className="hidden font-mono text-[10px] sm:inline-block">⌘K</kbd>
+                    </button>
                     {/* 通知铃铛常驻顶栏: 未读数让用户在不进页面就能发现余额/限流/审核事件。 */}
                     <NotificationBell />
                     <LanguageSwitch />

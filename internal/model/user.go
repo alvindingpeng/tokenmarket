@@ -156,6 +156,8 @@ type User struct {
 	TOTPRecoveryHashes  string    `json:"-" gorm:"not null;default:''"`
 	TOTPAttempts        int       `json:"-" gorm:"not null;default:0"`
 	TOTPAttemptWindow   int64     `json:"-" gorm:"not null;default:0"`
+	InviteCode          *string   `json:"invite_code,omitempty" gorm:"size:16;uniqueIndex"`
+	InvitedBy           uint      `json:"invited_by,omitempty" gorm:"index;default:0"`
 	CreatedAt           time.Time `json:"created_at"`
 }
 
@@ -178,7 +180,8 @@ type UserRegister struct {
 	PasswordConfirm string `json:"password_confirm"`
 	Email           string `json:"email"`
 	EmailCode       string `json:"email_code"`
-	Reason          string `json:"reason"` // 渠道商注册的申请说明。
+	Reason          string `json:"reason"`      // 渠道商注册的申请说明。
+	InviteCode      string `json:"invite_code"` // 可选邀请码。
 }
 
 // UserEmailCode 发送邮箱验证码请求; purpose: register(注册) | reset(找回密码)。
@@ -250,6 +253,7 @@ type UserView struct {
 	// TOTPRecoveryRemaining 剩余未使用的恢复码数量(仅启用 2FA 时有意义)。
 	// 只下发**数量**: 用途是提醒"快用完了, 该重新生成"; 哈希与明文都是能直接进门的凭据, 绝不下发。
 	TOTPRecoveryRemaining int       `json:"totp_recovery_remaining,omitempty"`
+	InviteCode            string    `json:"invite_code,omitempty"`
 	CreatedAt             time.Time `json:"created_at"`
 }
 
@@ -264,6 +268,10 @@ func (u *User) EffectiveTier() UserTier {
 
 // View 返回账号的对外副本。
 func (u *User) View() UserView {
+	inviteCode := ""
+	if u.InviteCode != nil {
+		inviteCode = *u.InviteCode
+	}
 	return UserView{
 		ID:                    u.ID,
 		Username:              u.Username,
@@ -280,6 +288,7 @@ func (u *User) View() UserView {
 		Timezone:              u.Timezone,
 		TOTPEnabled:           u.TOTPEnabled,
 		TOTPRecoveryRemaining: recoveryRemaining(*u),
+		InviteCode:            inviteCode,
 		CreatedAt:             u.CreatedAt,
 	}
 }

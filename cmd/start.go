@@ -61,14 +61,17 @@ var startCmd = &cobra.Command{
 			log.Errorf("secret master key init error: %v", err)
 			os.Exit(1)
 		}
+		dbStarted := time.Now()
 		if err := db.InitDB(conf.AppConfig.Database.Type, conf.AppConfig.Database.Path, conf.IsDebug()); err != nil {
 			log.Errorf("database init error: %v", err)
 			os.Exit(1)
 		}
+		log.Infof("database init complete in %s", time.Since(dbStarted).Round(time.Millisecond))
 		shutdown.Register("db.Close", db.Close)
 
 		// 既有明文原子幂等迁移: 存量明文凭据就地包进信封(重复启动零写入);
 		// 存量信封打不开(主密钥配错/keyID 不符)在这里 fail closed, 不带错误密钥继续跑。
+		secretStarted := time.Now()
 		if stats, err := db.MigrateSecretRows(context.Background(), false); err != nil {
 			log.Errorf("secret migration error: %v", err)
 			os.Exit(1)
@@ -76,7 +79,8 @@ var startCmd = &cobra.Command{
 			// 每次启动都打一行全量验证结果: 库里每个信封都已用当前主密钥逐条验开,
 			// 错误 KEK 在这里就 fail closed(上一行 exit 1), 不必等有流量才发现;
 			// 这行日志就是"启动时已验证所有加密行"的可见凭证。
-			log.Infof("secret at-rest verified: encrypted_rows=%d newly_encrypted=%d (settings=%d channel_keys=%d egresses=%d) empty_skipped=%d",
+			log.Infof("secret at-rest verified in %s: encrypted_rows=%d newly_encrypted=%d (settings=%d channel_keys=%d egresses=%d) empty_skipped=%d",
+				time.Since(secretStarted).Round(time.Millisecond),
 				stats.AlreadyEncrypted, stats.Total(), stats.SettingsEncrypted, stats.ChannelKeysEncrypted, stats.EgressesEncrypted, stats.EmptySkipped)
 		}
 

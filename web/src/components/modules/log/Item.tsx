@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Brain, Clock, Cpu, Database, DollarSign, Gauge, Globe, KeyRound, Loader2, RotateCcw, Square, Zap, Percent } from 'lucide-react';
+import { AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Brain, Clock, Cpu, Database, DollarSign, Gauge, Globe, KeyRound, Loader2, RotateCcw, Square, Terminal, Zap, Percent } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import JsonView from '@uiw/react-json-view';
 import { githubDarkTheme } from '@uiw/react-json-view/githubDark';
@@ -29,6 +29,7 @@ import {
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
 import { routeEventText, routeModeText, routePhaseText, routeReasonText } from './reason';
+import { buildLogCurl } from './curl';
 
 // formatTime 将后端 RFC3339 时间转换为本地时分秒。
 function formatTime(value: string) {
@@ -65,7 +66,12 @@ const PROTOCOL_LABELS: Record<number, string> = {
     [Protocol.OpenAIChatCompletion]: 'Chat',
     [Protocol.OpenAIResponse]: 'Response',
     [Protocol.AnthropicMessage]: 'Message',
+    [Protocol.OpenAIImage]: 'Image',
+    [Protocol.OpenAIVideo]: 'Video',
     [Protocol.XunfeiSpark]: 'Spark',
+    [Protocol.GeminiCLI]: 'Gemini',
+    [Protocol.OpenAIEmbedding]: 'Embedding',
+    [Protocol.OpenAIAudio]: 'Audio',
 };
 
 // LogMetrics 渲染时间、API Key、耗时、费用和 Token 指标; card 变体用于卡片栅格, footer 变体用于弹窗底部。
@@ -409,17 +415,45 @@ function LogDetail({ log, now, errorRounds }: { log: RelayLogOverview; now: numb
                                     </button>
                                 )}
                                 {!requestActive && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setReplayOpen((current) => !current)}
-                                        className={cn(
-                                            'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
-                                            replayOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                                        )}
-                                    >
-                                        <RotateCcw className="size-3.5" />
-                                        {t('replay')}
-                                    </button>
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                try {
+                                                    let bodyText = requestBody.data;
+                                                    if (bodyText === undefined) {
+                                                        const res = await requestBody.refetch();
+                                                        bodyText = res.data;
+                                                    }
+                                                    const curl = buildLogCurl({
+                                                        origin: window.location.origin,
+                                                        protocol: log.protocol,
+                                                        body: typeof bodyText === 'string' ? bodyText : bodyText ? JSON.stringify(bodyText) : undefined,
+                                                        model: log.model,
+                                                    });
+                                                    await navigator.clipboard.writeText(curl);
+                                                    toast.success(t('copyCurlSuccess'));
+                                                } catch {
+                                                    toast.error(t('copyCurlFailed'));
+                                                }
+                                            }}
+                                            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        >
+                                            <Terminal className="size-3.5" />
+                                            {t('copyCurl')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setReplayOpen((current) => !current)}
+                                            className={cn(
+                                                'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
+                                                replayOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                            )}
+                                        >
+                                            <RotateCcw className="size-3.5" />
+                                            {t('replay')}
+                                        </button>
+                                    </>
                                 )}
                                 {!requestFailed && !(log.status === 'running' && log.sending && activeGroup?.mode === 'manual') && (
                                     <Badge variant="secondary" className="text-xs">

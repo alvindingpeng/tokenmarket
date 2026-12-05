@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { ChevronDown, ChevronUp, Star } from 'lucide-react';
+import { ChevronDown, ChevronUp, FlaskConical, Star } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getBrandIcon } from '@/lib/model-icons';
 import { formatLatency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { availableCount, cheapestListing, hasNumericMetrics, type MarketModel } from '@/api/market';
+import { useAppStore } from '@/stores/app';
+import { usePlaygroundStore } from '@/stores/playground';
 import { AddToGroup } from './AddToGroup';
 import { CostEstimate } from './CostEstimate';
 import { CompareToggle } from './ModelCompare';
@@ -140,7 +142,20 @@ export function MarketItem({ model, layout, compareIndex, compareSelected, onTog
                         <span className="text-[11px] text-muted-foreground">
                             {metricsNote(t, model.metrics_source, model.samples)}
                         </span>
-                        <AddToGroup model={model} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    usePlaygroundStore.getState().setPreselectedModel(model.name);
+                                    useAppStore.getState().setCurrentPage('playground');
+                                }}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            >
+                                <FlaskConical className="size-3.5 text-primary" />
+                                {t('action.tryPlayground')}
+                            </button>
+                            <AddToGroup model={model} />
+                        </div>
                     </div>
                 </div>
             )}

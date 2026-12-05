@@ -19,6 +19,8 @@ export const LEDGER_KINDS = [
     'withdraw_unfreeze', // LedgerKindWithdrawUnfreeze: 提现取消/驳回, 解冻
     'withdraw_paid', // LedgerKindWithdrawPaid: 已打款
     'withdraw_rollback', // LedgerKindWithdrawRollback: 打款回滚
+    'referral', // LedgerKindReferral: 邀请注册奖励/充值返佣
+    'pack_purchase', // LedgerKindPackPurchase: 购买月付额度包
 ] as const;
 
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
@@ -42,6 +44,8 @@ const TONES: Record<string, string> = {
     withdraw_unfreeze: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
     withdraw_paid: 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400',
     withdraw_rollback: 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400',
+    referral: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    pack_purchase: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
 };
 
 export function ledgerKindTone(kind: string): string {

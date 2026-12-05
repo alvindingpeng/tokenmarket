@@ -19,6 +19,8 @@ import { SettingTierPolicies } from './TierPolicies';
 import { SettingBackup } from './Backup';
 import { SettingChannel } from './Channel';
 import { SettingPayment } from './Payment';
+import { SettingReferral } from './ReferralSetting';
+import { SettingQuotaPacks } from './QuotaPacksAdmin';
 import { sectionsFor, type SettingCardID, type SettingViewID } from './sections';
 
 // SETTING_CARDS 配置卡片 id 到组件的映射; 分组定义在 sections.ts, 这里只负责渲染。
@@ -31,6 +33,8 @@ const SETTING_CARDS: Record<SettingCardID, () => ReactNode> = {
     platform: () => <SettingPlatform />,
     payment: () => <SettingPayment />,
     llmPrice: () => <SettingLLMPrice />,
+    referral: () => <SettingReferral />,
+    quotaPacks: () => <SettingQuotaPacks />,
     log: () => <SettingLog />,
     ops: () => <SettingOps />,
     auditArchive: () => <SettingAudit />,

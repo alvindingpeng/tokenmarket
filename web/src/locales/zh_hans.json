@@ -62,7 +62,10 @@
         "registerSuccess": "注册成功，请登录。",
         "registerPending": "已提交注册，等待管理员审批。",
         "backToHome": "返回首页",
-        "trustDeviceHint": "本机在凭证过期前免输动态码"
+        "trustDeviceHint": "本机在凭证过期前免输动态码",
+        "inviteCode": "邀请码（可选）",
+        "inviteCodePlaceholder": "若有好友邀请码可在此填写",
+        "inviteCodeHint": "通过邀请链接进入会自动填入，注册后双方可享奖励政策。"
     },
     "apiKeyDashboard": {
         "error": "加载数据失败",
@@ -106,7 +109,8 @@
         "notification": "通知",
         "webhook": "Webhook 订阅",
         "analytics": "统计",
-        "tickets": "工单"
+        "tickets": "工单",
+        "playground": "演练场"
     },
     "toolbar": {
         "search": "搜索",
@@ -400,6 +404,23 @@
                 "title": "密钥已创建",
                 "warning": "请立即复制保存, 关闭后将无法再次查看此密钥。",
                 "done": "我已保存"
+            },
+            "quickstart": {
+                "title": "一键接入配置",
+                "subtitle": "选择客户端或 SDK，复制即用",
+                "copied": "已复制配置",
+                "copyFailed": "复制失败，请手动复制",
+                "copy": "复制代码",
+                "modelPlaceholder": "选择模型",
+                "placeholderHint": "提示：密钥仅在创建时展示一次，请将 <YOUR_API_KEY> 替换为实际密钥。",
+                "targets": {
+                    "claude_code": "Claude Code",
+                    "codex": "Codex CLI",
+                    "cursor": "Cursor",
+                    "openai_python": "OpenAI Python",
+                    "anthropic_sdk": "Anthropic SDK",
+                    "curl": "cURL"
+                }
             }
         },
         "llmPrice": {
@@ -718,7 +739,39 @@
             "colTime": "修改时间",
             "countsFailed": "行数取不到。数值显示为「—」而不是 0。"
         },
-        "saveFailedReverted": "保存失败 —— 该输入已回退到上次真正保存成功的值。"
+        "saveFailedReverted": "保存失败 —— 该输入已回退到上次真正保存成功的值。",
+        "referral": {
+            "title": "邀请返佣策略",
+            "save": "保存设置",
+            "saved": "邀请设置已保存",
+            "saveFailed": "保存失败",
+            "enabled": "开启邀请返佣系统",
+            "registerBonus": "受邀注册奖励 ($)",
+            "commissionRate": "充值返佣比例 (0~1)",
+            "commissionCap": "单笔返佣上限 ($，0不限)",
+            "recentRewards": "近期返佣流水"
+        },
+        "quotaPacks": {
+            "title": "月付 / 周期额度包套餐",
+            "name": "套餐名称",
+            "namePlaceholder": "例如：开发月包 $25",
+            "description": "套餐说明",
+            "descPlaceholder": "可选：适用模型与说明",
+            "price": "售价 ($)",
+            "quotaAmount": "赠送额度 ($)",
+            "durationDays": "有效天数",
+            "dailyLimit": "每日上限 ($，0不限)",
+            "allowedModels": "限定模型（逗号分隔，留空全模型通用）",
+            "allowedModelsPlaceholder": "例如：gpt-4o,claude-sonnet-4-5",
+            "addPlan": "新增套餐",
+            "created": "套餐已创建",
+            "createFailed": "操作失败",
+            "deleted": "套餐已删除",
+            "grantUserId": "用户 ID",
+            "grantSubmit": "手动赠送",
+            "granted": "已发放给用户",
+            "grantFailed": "赠送失败"
+        }
     },
     "group": {
         "toast": {
@@ -1013,7 +1066,8 @@
             "second": "/ 秒"
         },
         "action": {
-            "addToGroup": "加入模型配置"
+            "addToGroup": "加入模型配置",
+            "tryPlayground": "在演练场试用"
         },
         "dialog": {
             "title": "加入模型配置",
@@ -1214,7 +1268,7 @@
                 "strategy_score": "策略：score",
                 "strategy_random": "策略：random",
                 "standby_selected": "上游失败后切换至保底模型",
-            "canary_rollout": "灰度分流",
+                "canary_rollout": "灰度分流",
                 "cold_start_explore": "新成员试探"
             },
             "attemptStatus": {
@@ -1244,7 +1298,10 @@
                 "affinity": "亲和命中",
                 "recovery_probe": "恢复探测",
                 "cold_start_explore": "新成员试探"
-            }
+            },
+            "copyCurl": "复制 cURL",
+            "copyCurlSuccess": "cURL 命令已复制",
+            "copyCurlFailed": "复制 cURL 失败"
         },
         "group": "模型配置",
         "tabs": {
@@ -1436,7 +1493,14 @@
             "readinessAgreementLower": "{level}% 置信下界 {value}",
             "readinessCoverage": "标签覆盖 {value}",
             "readinessAnthropicStream": "Anthropic 流式工具已验证 {verified}/{total}",
-            "probeStatus": {"unverified": "未验证", "verified": "探测通过", "failed": "探测失败", "expired": "验证已过期", "changed": "配置已变更，需重新验证", "unavailable": "验证记录不可用"},
+            "probeStatus": {
+                "unverified": "未验证",
+                "verified": "探测通过",
+                "failed": "探测失败",
+                "expired": "验证已过期",
+                "changed": "配置已变更，需重新验证",
+                "unavailable": "验证记录不可用"
+            },
             "probeComparison": "近期渠道评测",
             "probeMetrics": "用例 {passed}/{total} · 流式完成 {complete}/{expected} · P90 {ms} 毫秒",
             "probeSupplyEstimate": "估算供货成本 {cost} {currency}",
@@ -1741,7 +1805,9 @@
             "keyRotationGrantPool": "授权 Key 池轮询",
             "keyRotationRoundrobin": "轮询",
             "keyRotationRandom": "随机",
-            "keyRotationFailover": "故障切换"
+            "keyRotationFailover": "故障切换",
+            "grantProtocolEmbedding": "embed",
+            "grantProtocolAudio": "audio"
         },
         "review": {
             "tabChannels": "渠道列表",
@@ -2082,7 +2148,9 @@
                 "withdraw_freeze": "提现冻结",
                 "withdraw_unfreeze": "提现解冻",
                 "withdraw_paid": "提现已打款",
-                "withdraw_rollback": "提现打款回滚"
+                "withdraw_rollback": "提现打款回滚",
+                "referral": "邀请奖励",
+                "pack_purchase": "购买额度包"
             },
             "column": {
                 "time": "时间",
@@ -3021,7 +3089,8 @@
             "roles": "适用角色",
             "flow": "编组流程",
             "market": "模型市场",
-            "analytics": "调用统计"
+            "analytics": "调用统计",
+            "models": "模型价格"
         },
         "hero": {
             "badge": "自托管 LLM 编组网关",
@@ -3195,6 +3264,29 @@
                 "p2": "独立 API 密钥、钱包流水与余额预警",
                 "p3": "按小时与天查看调用趋势、缓存命中与成本排行"
             }
+        },
+        "catalog": {
+            "badge": "实时模型价格目录",
+            "title": "按实际成本挑选最合适的模型与渠道",
+            "subtitle": "价格、延迟与在线通道实时汇总，登录后即可在模型广场或演练场一键试用。",
+            "cta": "登录使用",
+            "searchPlaceholder": "搜索模型名称...",
+            "sort": {
+                "price": "按价格",
+                "latency": "按延迟",
+                "name": "按名称"
+            },
+            "allBrands": "全部厂商",
+            "channels": "{count} 个在线通道",
+            "available": "可用",
+            "unavailable": "维护中",
+            "unpriced": "按渠道报价",
+            "perSecond": "/ 秒",
+            "perVideo": "/ 条",
+            "perImage": "/ 张",
+            "perMillion": "/ 1M tokens",
+            "showLess": "收起部分模型",
+            "showMore": "展开其余 {count} 个模型"
         }
     },
     "wallet": {
@@ -3235,7 +3327,9 @@
             "withdraw_freeze": "提现冻结",
             "withdraw_unfreeze": "提现解冻",
             "withdraw_paid": "提现已打款",
-            "withdraw_rollback": "提现打款回滚"
+            "withdraw_rollback": "提现打款回滚",
+            "referral": "邀请奖励",
+            "pack_purchase": "购买额度包"
         },
         "table": {
             "time": "时间",
@@ -3391,7 +3485,38 @@
             "enabled": "启用",
             "disabled": "停用"
         },
-        "summaryFailed": "余额加载失败。数值显示为「—」而不是 0, 免得把取数失败读成账户被清零。"
+        "summaryFailed": "余额加载失败。数值显示为「—」而不是 0, 免得把取数失败读成账户被清零。",
+        "referral": {
+            "title": "邀请好友返佣",
+            "invitedCount": "已邀请 {count} 人",
+            "totalEarned": "累计返佣 ${amount}",
+            "copied": "邀请链接已复制",
+            "copyFailed": "复制失败",
+            "copyLink": "复制邀请链接",
+            "ruleSummary": "受邀好友首次注册可获 ${bonus}，好友充值你可获 {rate}% 返佣（单笔上限：{cap}）。",
+            "noCap": "不设上限",
+            "recentTitle": "最近奖励记录",
+            "triggerRegister": "注册奖励",
+            "triggerRecharge": "充值返佣"
+        },
+        "quotaPacks": {
+            "title": "月付 / 周期额度包",
+            "myPacks": "我的有效额度包",
+            "status": {
+                "active": "生效中",
+                "exhausted": "已耗尽",
+                "expired": "已过期"
+            },
+            "remaining": "剩余 ${left} / 总计 ${total}",
+            "expiresAt": "到期 {time}",
+            "models": "限定模型：{models}",
+            "availablePlans": "可购套餐（请求将优先扣除额度包）",
+            "planQuota": "含 ${quota} 额度 · 有效期 {days} 天",
+            "dailyLimit": "每日可用上限：${limit}",
+            "buy": "立即购买",
+            "purchaseSuccess": "购买成功，已优先启用该额度包",
+            "purchaseFailed": "购买失败"
+        }
     },
     "redemption": {
         "title": "兑换码",
@@ -3939,6 +4064,60 @@
             "infrastructure": "接入与调度",
             "billing": "计费与凭证",
             "operations": "日志与系统"
+        }
+    },
+    "commandPalette": {
+        "title": "全局命令面板",
+        "placeholder": "搜索页面、设置分组、模型或快捷操作...",
+        "empty": "没有匹配的页面或模型",
+        "footerHint": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
+        "openInPlayground": "在演练场测试",
+        "switchTheme": "切换外观模板",
+        "switchLanguage": "切换界面语言",
+        "groups": {
+            "pages": "页面",
+            "settings": "设置",
+            "models": "模型",
+            "actions": "操作"
+        },
+        "themes": {
+            "atelier": "雅白画廊 (Atelier)",
+            "white": "冷白极简 (White)",
+            "light": "默认浅色",
+            "dark": "深色模式"
+        }
+    },
+    "playground": {
+        "mode": {
+            "single": "单模型对话",
+            "compare": "双模型对比 PK"
+        },
+        "selectKey": "选择 API Key",
+        "selectModel": "选择模型",
+        "selectModelB": "选择对比模型 B",
+        "params": "参数",
+        "clear": "清空",
+        "systemPrompt": "系统提示词",
+        "systemPromptPlaceholder": "可选：System Prompt",
+        "temperature": "Temperature",
+        "maxTokens": "Max Tokens",
+        "emptyTitle": "在线流式模型演练场",
+        "emptyDesc": "使用你的真实 API Key 与路由分组直连测试，支持 TTFT、吞吐率与思考过程实时观测。",
+        "compareEmptyTitle": "双模型并排盲测对比",
+        "compareEmptyDesc": "同一条提示词同时并发请求两个模型，直观对比回复质量、首字延迟与生成速度。",
+        "roleUser": "用户",
+        "reasoning": "思考过程",
+        "promptPlaceholder": "输入提示词，Enter 发送，Shift+Enter 换行...",
+        "stop": "停止",
+        "send": "发送",
+        "noKeyTitle": "暂无可用 API Key",
+        "noKeyDesc": "演练场复用你的 API Key 进行真实路由与计费测试，请先创建或启用一个 API Key。",
+        "goToApiKey": "前往创建 API Key",
+        "missingConfig": "请先选择 API Key 与模型",
+        "metrics": {
+            "ttft": "TTFT",
+            "duration": "耗时",
+            "tokens": "输入 {in} / 输出 {out} tokens"
         }
     }
 }

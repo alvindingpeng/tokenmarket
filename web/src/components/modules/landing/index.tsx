@@ -35,6 +35,7 @@ import { SiteBanners } from '@/components/site-banners';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitch } from '@/components/language-switch';
 import { DEFAULT_SITE_NAME, useSiteConfig, type SiteConfig } from '@/api/site';
+import { PublicCatalog } from './PublicCatalog';
 
 type WorkbenchScenarioID = 'coding' | 'summary' | 'media';
 
@@ -49,6 +50,7 @@ function LandingHeader({ siteName, onEnter }: { siteName: string; onEnter: () =>
         { href: '/status', label: t('nav.status') },
         { href: '#flow', label: t('nav.flow') },
         { href: '#features', label: t('nav.features') },
+        { href: '#models', label: t('nav.models') },
         { href: '#media', label: t('nav.media') },
         { href: '#roles', label: t('nav.roles') },
     ];
@@ -927,6 +929,7 @@ export function LandingPage({ onEnter }: { onEnter: () => void }) {
                     <CoreShowcaseMetrics />
                     <FlowSection />
                     <FeaturesSection />
+                    <PublicCatalog onEnter={onEnter} />
                     <MediaSection />
                     <RolesSection />
                     <CtaSection onEnter={onEnter} />

@@ -268,6 +268,9 @@ func register(c *gin.Context, role model.Role, switchKey model.SettingKey) {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := op.ReferralBindOnRegister(account.ID, req.InviteCode); err != nil {
+		log.Warnf("referral bind failed for user %d: %v", account.ID, err)
+	}
 	resp.Success(c, gin.H{"id": account.ID, "username": account.Username, "status": account.Status})
 }
 

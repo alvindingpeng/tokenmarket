@@ -22,6 +22,8 @@ const GO_LEDGER_KINDS = [
     'withdraw_unfreeze', // LedgerKindWithdrawUnfreeze
     'withdraw_paid', // LedgerKindWithdrawPaid
     'withdraw_rollback', // LedgerKindWithdrawRollback
+    'referral', // LedgerKindReferral
+    'pack_purchase', // LedgerKindPackPurchase
 ] as const;
 
 const locales: [string, Record<string, unknown>][] = [
@@ -31,14 +33,14 @@ const locales: [string, Record<string, unknown>][] = [
 ];
 
 describe('LEDGER_KINDS 与后端常量一致', () => {
-    it('12 种 kind 一个不多一个不少', () => {
+    it('14 种 kind 一个不多一个不少', () => {
         expect([...LEDGER_KINDS].sort()).toEqual([...GO_LEDGER_KINDS].sort());
-        expect(LEDGER_KINDS).toHaveLength(12);
+        expect(LEDGER_KINDS).toHaveLength(14);
     });
 
-    it('筛选项 = 全部 + 12 种, 空串代表全部', () => {
+    it('筛选项 = 全部 + 14 种, 空串代表全部', () => {
         expect(ledgerKindOptions[0]).toBe('');
-        expect(ledgerKindOptions).toHaveLength(13);
+        expect(ledgerKindOptions).toHaveLength(15);
         expect([...ledgerKindOptions.slice(1)].sort()).toEqual([...GO_LEDGER_KINDS].sort());
     });
 });

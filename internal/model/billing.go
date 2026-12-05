@@ -44,6 +44,7 @@ type BillingRecord struct {
 	UserCost        float64 `json:"user_cost" gorm:"type:decimal(18,6)"`        // 用户支出(上浮后价格), 媒体行含按张/按秒部分。
 	OwnerRevenue    float64 `json:"owner_revenue" gorm:"type:decimal(18,6)"`    // 发布者收入(供货价)。
 	PlatformRevenue float64 `json:"platform_revenue" gorm:"type:decimal(18,6)"` // 平台收入(上浮部分)。
+	PackDeducted    float64 `json:"pack_deducted,omitempty" gorm:"type:decimal(18,6);default:0"`
 
 	Status string `json:"status"` // settled | refunded
 	// 两条复合索引的第二列(用户统计 (user_id, created_at)、渠道利润分析 (channel_id, created_at)); 单列索引保留。
@@ -57,6 +58,8 @@ type BalanceReservation struct {
 	UserID         uint       `json:"user_id" gorm:"index"`
 	RequestID      uint64     `json:"request_id" gorm:"index"`
 	Amount         float64    `json:"amount" gorm:"type:decimal(18,6)"`
+	PackID         uint64     `json:"pack_id,omitempty" gorm:"default:0"`
+	PackAmount     float64    `json:"pack_amount,omitempty" gorm:"type:decimal(18,6);default:0"`
 	Settled        bool       `json:"settled" gorm:"index"`
 	CreatedAt      time.Time  `json:"created_at"`
 	LeaseExpiresAt *time.Time `json:"lease_expires_at" gorm:"index"`

@@ -62,7 +62,10 @@
         "registerSuccess": "註冊成功，請登入。",
         "registerPending": "已提交註冊，等待管理員審批。",
         "backToHome": "返回首頁",
-        "trustDeviceHint": "本機在憑證過期前免輸動態碼"
+        "trustDeviceHint": "本機在憑證過期前免輸動態碼",
+        "inviteCode": "邀請碼（可選）",
+        "inviteCodePlaceholder": "若有好友邀請碼可於此填寫",
+        "inviteCodeHint": "透過邀請連結進入會自動帶入，註冊後雙方可享獎勵政策。"
     },
     "apiKeyDashboard": {
         "error": "載入資料失敗",
@@ -106,7 +109,8 @@
         "notification": "通知",
         "webhook": "Webhook 訂閱",
         "analytics": "統計",
-        "tickets": "工單"
+        "tickets": "工單",
+        "playground": "演練場"
     },
     "toolbar": {
         "search": "搜尋",
@@ -400,6 +404,23 @@
                 "title": "金鑰已建立",
                 "warning": "請立即複製保存, 關閉後將無法再次查看此金鑰。",
                 "done": "我已保存"
+            },
+            "quickstart": {
+                "title": "一鍵接入設定",
+                "subtitle": "選擇用戶端或 SDK，複製即用",
+                "copied": "已複製設定",
+                "copyFailed": "複製失敗，請手動複製",
+                "copy": "複製程式碼",
+                "modelPlaceholder": "選擇模型",
+                "placeholderHint": "提示：金鑰僅在建立時展示一次，請將 <YOUR_API_KEY> 替換為實際金鑰。",
+                "targets": {
+                    "claude_code": "Claude Code",
+                    "codex": "Codex CLI",
+                    "cursor": "Cursor",
+                    "openai_python": "OpenAI Python",
+                    "anthropic_sdk": "Anthropic SDK",
+                    "curl": "cURL"
+                }
             }
         },
         "llmPrice": {
@@ -718,7 +739,39 @@
             "colTime": "修改時間",
             "countsFailed": "行數取不到。數值顯示為「—」而不是 0。"
         },
-        "saveFailedReverted": "儲存失敗 —— 該輸入已回退到上次真正儲存成功的值。"
+        "saveFailedReverted": "儲存失敗 —— 該輸入已回退到上次真正儲存成功的值。",
+        "referral": {
+            "title": "邀請返佣策略",
+            "save": "儲存設定",
+            "saved": "邀請設定已儲存",
+            "saveFailed": "儲存失敗",
+            "enabled": "開啟邀請返佣系統",
+            "registerBonus": "受邀註冊獎勵 ($)",
+            "commissionRate": "儲值返佣比例 (0~1)",
+            "commissionCap": "單筆返佣上限 ($，0不限)",
+            "recentRewards": "近期返佣紀錄"
+        },
+        "quotaPacks": {
+            "title": "月付 / 週期額度包方案",
+            "name": "方案名稱",
+            "namePlaceholder": "例如：開發月包 $25",
+            "description": "方案說明",
+            "descPlaceholder": "可選：適用模型與說明",
+            "price": "售價 ($)",
+            "quotaAmount": "贈送額度 ($)",
+            "durationDays": "有效天數",
+            "dailyLimit": "每日上限 ($，0不限)",
+            "allowedModels": "限定模型（逗號分隔，留空全模型通用）",
+            "allowedModelsPlaceholder": "例如：gpt-4o,claude-sonnet-4-5",
+            "addPlan": "新增方案",
+            "created": "方案已建立",
+            "createFailed": "操作失敗",
+            "deleted": "方案已刪除",
+            "grantUserId": "使用者 ID",
+            "grantSubmit": "手動贈送",
+            "granted": "已發放給使用者",
+            "grantFailed": "贈送失敗"
+        }
     },
     "group": {
         "toast": {
@@ -1013,7 +1066,8 @@
             "second": "/ 秒"
         },
         "action": {
-            "addToGroup": "加入模型配置"
+            "addToGroup": "加入模型配置",
+            "tryPlayground": "在演練場試用"
         },
         "dialog": {
             "title": "加入模型配置",
@@ -1214,7 +1268,7 @@
                 "strategy_score": "策略：score",
                 "strategy_random": "策略：random",
                 "standby_selected": "上游失敗後切換至保底模型",
-            "canary_rollout": "灰度分流",
+                "canary_rollout": "灰度分流",
                 "cold_start_explore": "新成員試探"
             },
             "attemptStatus": {
@@ -1244,7 +1298,10 @@
                 "affinity": "親和命中",
                 "recovery_probe": "恢復探測",
                 "cold_start_explore": "新成員試探"
-            }
+            },
+            "copyCurl": "複製 cURL",
+            "copyCurlSuccess": "cURL 指令已複製",
+            "copyCurlFailed": "複製 cURL 失敗"
         },
         "group": "模型配置",
         "tabs": {
@@ -1436,7 +1493,14 @@
             "readinessAgreementLower": "{level}% 置信下界 {value}",
             "readinessCoverage": "標籤覆蓋 {value}",
             "readinessAnthropicStream": "Anthropic 串流工具已驗證 {verified}/{total}",
-            "probeStatus": {"unverified": "未驗證", "verified": "探測通過", "failed": "探測失敗", "expired": "驗證已過期", "changed": "設定已變更，需重新驗證", "unavailable": "驗證記錄無法使用"},
+            "probeStatus": {
+                "unverified": "未驗證",
+                "verified": "探測通過",
+                "failed": "探測失敗",
+                "expired": "驗證已過期",
+                "changed": "設定已變更，需重新驗證",
+                "unavailable": "驗證記錄無法使用"
+            },
             "probeComparison": "近期渠道評測",
             "probeMetrics": "案例 {passed}/{total} · 串流完成 {complete}/{expected} · P90 {ms} 毫秒",
             "probeSupplyEstimate": "估算供貨成本 {cost} {currency}",
@@ -1741,7 +1805,9 @@
             "keyRotationGrantPool": "授權 Key 池輪詢",
             "keyRotationRoundrobin": "輪詢",
             "keyRotationRandom": "隨機",
-            "keyRotationFailover": "故障切換"
+            "keyRotationFailover": "故障切換",
+            "grantProtocolEmbedding": "embed",
+            "grantProtocolAudio": "audio"
         },
         "review": {
             "tabChannels": "渠道列表",
@@ -2082,7 +2148,9 @@
                 "withdraw_freeze": "提現凍結",
                 "withdraw_unfreeze": "提現解凍",
                 "withdraw_paid": "提現已打款",
-                "withdraw_rollback": "提現打款回滾"
+                "withdraw_rollback": "提現打款回滾",
+                "referral": "邀請獎勵",
+                "pack_purchase": "購買額度包"
             },
             "column": {
                 "time": "時間",
@@ -3021,7 +3089,8 @@
             "roles": "適用角色",
             "flow": "編組流程",
             "market": "模型市場",
-            "analytics": "調用統計"
+            "analytics": "調用統計",
+            "models": "模型價格"
         },
         "hero": {
             "badge": "自託管 LLM 編組閘道",
@@ -3195,6 +3264,29 @@
                 "p2": "獨立 API 金鑰、錢包流水與餘額預警",
                 "p3": "按小時與天檢視呼叫趨勢、快取命中與成本排行"
             }
+        },
+        "catalog": {
+            "badge": "即時模型價格目錄",
+            "title": "依實際成本挑選最適合的模型與通路",
+            "subtitle": "價格、延遲與在線通道即時匯總，登入後即可於模型廣場或演練場一鍵試用。",
+            "cta": "登入使用",
+            "searchPlaceholder": "搜尋模型名稱...",
+            "sort": {
+                "price": "依價格",
+                "latency": "依延遲",
+                "name": "依名稱"
+            },
+            "allBrands": "全部廠商",
+            "channels": "{count} 個在線通道",
+            "available": "可用",
+            "unavailable": "維護中",
+            "unpriced": "依通路報價",
+            "perSecond": "/ 秒",
+            "perVideo": "/ 條",
+            "perImage": "/ 張",
+            "perMillion": "/ 1M tokens",
+            "showLess": "收合部分模型",
+            "showMore": "展開其餘 {count} 個模型"
         }
     },
     "wallet": {
@@ -3235,7 +3327,9 @@
             "withdraw_freeze": "提現凍結",
             "withdraw_unfreeze": "提現解凍",
             "withdraw_paid": "提現已打款",
-            "withdraw_rollback": "提現打款回滾"
+            "withdraw_rollback": "提現打款回滾",
+            "referral": "邀請獎勵",
+            "pack_purchase": "購買額度包"
         },
         "table": {
             "time": "時間",
@@ -3391,7 +3485,38 @@
             "enabled": "啟用",
             "disabled": "停用"
         },
-        "summaryFailed": "餘額載入失敗。數值顯示為「—」而不是 0, 免得把取數失敗讀成帳戶被清零。"
+        "summaryFailed": "餘額載入失敗。數值顯示為「—」而不是 0, 免得把取數失敗讀成帳戶被清零。",
+        "referral": {
+            "title": "邀請好友返佣",
+            "invitedCount": "已邀請 {count} 人",
+            "totalEarned": "累計返佣 ${amount}",
+            "copied": "邀請連結已複製",
+            "copyFailed": "複製失敗",
+            "copyLink": "複製邀請連結",
+            "ruleSummary": "受邀好友首次註冊可獲 ${bonus}，好友儲值你可獲 {rate}% 返佣（單筆上限：{cap}）。",
+            "noCap": "不設上限",
+            "recentTitle": "最近獎勵紀錄",
+            "triggerRegister": "註冊獎勵",
+            "triggerRecharge": "儲值返佣"
+        },
+        "quotaPacks": {
+            "title": "月付 / 週期額度包",
+            "myPacks": "我的有效額度包",
+            "status": {
+                "active": "生效中",
+                "exhausted": "已耗盡",
+                "expired": "已過期"
+            },
+            "remaining": "剩餘 ${left} / 總計 ${total}",
+            "expiresAt": "到期 {time}",
+            "models": "限定模型：{models}",
+            "availablePlans": "可購方案（請求將優先扣除額度包）",
+            "planQuota": "含 ${quota} 額度 · 有效期 {days} 天",
+            "dailyLimit": "每日可用上限：${limit}",
+            "buy": "立即購買",
+            "purchaseSuccess": "購買成功，已優先啟用該額度包",
+            "purchaseFailed": "購買失敗"
+        }
     },
     "redemption": {
         "title": "兌換碼",
@@ -3939,6 +4064,60 @@
             "infrastructure": "接入與調度",
             "billing": "計費與憑證",
             "operations": "日誌與系統"
+        }
+    },
+    "commandPalette": {
+        "title": "全域指令面板",
+        "placeholder": "搜尋頁面、設定分組、模型或快捷操作...",
+        "empty": "沒有符合的頁面或模型",
+        "footerHint": "↑↓ 選擇 · Enter 跳轉 · Esc 關閉",
+        "openInPlayground": "在演練場測試",
+        "switchTheme": "切換外觀範本",
+        "switchLanguage": "切換介面語言",
+        "groups": {
+            "pages": "頁面",
+            "settings": "設定",
+            "models": "模型",
+            "actions": "操作"
+        },
+        "themes": {
+            "atelier": "雅白畫廊 (Atelier)",
+            "white": "冷白極簡 (White)",
+            "light": "預設淺色",
+            "dark": "深色模式"
+        }
+    },
+    "playground": {
+        "mode": {
+            "single": "單模型對話",
+            "compare": "雙模型對比 PK"
+        },
+        "selectKey": "選擇 API Key",
+        "selectModel": "選擇模型",
+        "selectModelB": "選擇對比模型 B",
+        "params": "參數",
+        "clear": "清空",
+        "systemPrompt": "系統提示詞",
+        "systemPromptPlaceholder": "可選：System Prompt",
+        "temperature": "Temperature",
+        "maxTokens": "Max Tokens",
+        "emptyTitle": "線上串流模型演練場",
+        "emptyDesc": "使用你的真實 API Key 與路由分組直連測試，支援 TTFT、吞吐率與思考過程即時觀測。",
+        "compareEmptyTitle": "雙模型並排盲測對比",
+        "compareEmptyDesc": "同一條提示詞同時並發請求兩個模型，直覺對比回覆品質、首字延遲與生成速度。",
+        "roleUser": "使用者",
+        "reasoning": "思考過程",
+        "promptPlaceholder": "輸入提示詞，Enter 發送，Shift+Enter 換行...",
+        "stop": "停止",
+        "send": "發送",
+        "noKeyTitle": "暫無可用 API Key",
+        "noKeyDesc": "演練場複用你的 API Key 進行真實路由與計費測試，請先建立或啟用一個 API Key。",
+        "goToApiKey": "前往建立 API Key",
+        "missingConfig": "請先選擇 API Key 與模型",
+        "metrics": {
+            "ttft": "TTFT",
+            "duration": "耗時",
+            "tokens": "輸入 {in} / 輸出 {out} tokens"
         }
     }
 }

@@ -418,6 +418,7 @@ func RechargeNotify(ctx context.Context, provider string, req *pay.CallbackReque
 	// creditedAfterExpiry 标记"这单已过期但第三方确认付款, 本轮补入账":
 	// 事务提交后才据此告警 —— 告警必须在入账成为事实之后发, 不能反过来。
 	creditedAfterExpiry := false
+	var referralInviterID uint
 	err = db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 先拿写锁: 短事务的"读后写"升级会撞 SQLITE_BUSY_SNAPSHOT(517, busy_timeout 不覆盖),
 		// 取锁后并发方在本事务的写锁上按 busy_timeout 排队。见 db.AcquireWriteLock。
@@ -473,6 +474,13 @@ func RechargeNotify(ctx context.Context, provider string, req *pay.CallbackReque
 				return err
 			}
 		}
+		if order.Credits > 0 {
+			inviterID, err := ReferralCreditOnRechargeTx(tx, order.UserID, order.OrderNo, order.Credits)
+			if err != nil {
+				return err
+			}
+			referralInviterID = inviterID
+		}
 		return nil
 	})
 	if err != nil {
@@ -492,6 +500,9 @@ func RechargeNotify(ctx context.Context, provider string, req *pay.CallbackReque
 		return err
 	}
 	UserTouchBalance(order.UserID)
+	if referralInviterID > 0 {
+		UserTouchBalance(referralInviterID)
+	}
 	// 充值到账通知: 在入账提交之后发, 失败只记日志, 绝不影响已入账的资金事实。
 	notifyAsync(ctx, order.UserID, model.NotificationTypeRecharge, "充值成功",
 		// Credits/Bonus 都是入账余额(账面 USD), 不是下单面额(面额可能是 CNY/JPY/... 的 amount_cents)。
@@ -640,6 +651,7 @@ func RechargeExportCount(ctx context.Context, query RechargeExportQuery, total *
 // 与回调同一条抢占+入账路径, 不会因为手工操作出现双入账。
 func RechargeManualComplete(ctx context.Context, orderNo string, actorID uint, actorName string) error {
 	var order model.RechargeOrder
+	var referralInviterID uint
 	err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 先拿写锁: 短事务的"读后写"升级会撞 SQLITE_BUSY_SNAPSHOT(517, busy_timeout 不覆盖),
 		// 取锁后并发方在本事务的写锁上按 busy_timeout 排队。见 db.AcquireWriteLock。
@@ -677,11 +689,21 @@ func RechargeManualComplete(ctx context.Context, orderNo string, actorID uint, a
 				return err
 			}
 		}
+		if order.Credits > 0 {
+			inviterID, err := ReferralCreditOnRechargeTx(tx, order.UserID, order.OrderNo, order.Credits)
+			if err != nil {
+				return err
+			}
+			referralInviterID = inviterID
+		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	UserTouchBalance(order.UserID)
+	if referralInviterID > 0 {
+		UserTouchBalance(referralInviterID)
+	}
 	return nil
 }

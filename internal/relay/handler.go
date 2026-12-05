@@ -1617,7 +1617,7 @@ func reserveBalance(request *RequestState, group model.Group) error {
 		return fmt.Errorf("failed to check budget: %w", err)
 	}
 
-	reservationID, err := op.BillingReserve(request.UserID, request.ID, estimate)
+	reservationID, err := op.BillingReserveForModel(request.UserID, request.ID, estimate, request.Model)
 	if err != nil {
 		return err
 	}

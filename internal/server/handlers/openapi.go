@@ -88,6 +88,35 @@ func openAPISpec() gin.H {
 					"responses":   completionResponses("ResponsesResponse"),
 				},
 			},
+			"/v1/embeddings": gin.H{
+				"post": gin.H{
+					"tags":        []string{"embeddings"},
+					"summary":     "Embeddings(OpenAI 兼容)",
+					"description": "OpenAI Embeddings 向量化接口转发。",
+					"security":    auth,
+					"requestBody": jsonBody("EmbeddingRequest"),
+					"responses":   completionResponses("EmbeddingResponse"),
+				},
+			},
+			"/v1/audio/speech": gin.H{
+				"post": gin.H{
+					"tags":        []string{"audio"},
+					"summary":     "语音合成 TTS(OpenAI 兼容)",
+					"description": "OpenAI Audio Speech 接口转发，返回音频二进制流。",
+					"security":    auth,
+					"requestBody": jsonBody("AudioSpeechRequest"),
+					"responses":   completionResponses("AudioSpeechResponse"),
+				},
+			},
+			"/v1/audio/transcriptions": gin.H{
+				"post": gin.H{
+					"tags":        []string{"audio"},
+					"summary":     "语音转写 STT(OpenAI 兼容)",
+					"description": "OpenAI Audio Transcriptions 接口转发(multipart/form-data)。",
+					"security":    auth,
+					"responses":   completionResponses("AudioTranscriptionResponse"),
+				},
+			},
 			"/v1/messages": gin.H{
 				"post": gin.H{
 					"tags":        []string{"chat"},

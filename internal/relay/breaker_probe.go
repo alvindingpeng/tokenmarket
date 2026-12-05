@@ -56,7 +56,7 @@ func ProbeBreakerTarget(ctx context.Context, channelID, keyID, modelID int) erro
 		if capability, ok := op.CapabilityGet(cm.Name); ok && (capability.OutputsImage() || capability.OutputsVideo() || !capability.OutputsText()) {
 			continue
 		}
-		if grant.Protocols&(model.ProtocolOpenAIImage|model.ProtocolOpenAIVideo) != 0 {
+		if grant.Protocols&(model.ProtocolOpenAIImage|model.ProtocolOpenAIVideo|model.ProtocolOpenAIEmbedding|model.ProtocolOpenAIAudio) != 0 {
 			continue
 		}
 		if grant.Protocols&breakerTextProtocols == 0 {

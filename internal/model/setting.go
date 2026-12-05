@@ -78,6 +78,11 @@ const (
 	SettingKeyRechargeAmountTiers  SettingKey = "recharge_amount_tiers"   // 充值弹窗快捷金额(元, 逗号分隔), 留空不出快捷按钮
 	SettingKeyRechargeBonusEnabled SettingKey = "recharge_bonus_enabled"  // 满赠开关(D6), 默认关
 	SettingKeyRechargeBonusRules   SettingKey = "recharge_bonus_rules"    // 满赠规则 "满X元送Y%" 紧凑格式: 100:5,500:10
+	// 邀请返佣配置
+	SettingKeyReferralEnabled        SettingKey = "referral_enabled"         // 邀请返佣开关, 默认关
+	SettingKeyReferralRegisterBonus  SettingKey = "referral_register_bonus"  // 受邀注册奖励金额(USD), 默认 0
+	SettingKeyReferralCommissionRate SettingKey = "referral_commission_rate" // 充值返佣比例(0..1), 默认 0.05
+	SettingKeyReferralCommissionCap  SettingKey = "referral_commission_cap"  // 单笔返佣上限(USD, 0 不限), 默认 0
 	// 提现规则(P3): 全部可配; 金额为收益池口径(USD), 打款按申请时汇率快照折人民币分。
 	SettingKeyWithdrawalMinAmount        SettingKey = "withdrawal_min_amount"         // 单笔最低提现额, 默认 50
 	SettingKeyWithdrawalFeeRate          SettingKey = "withdrawal_fee_rate"           // 手续费率(0.01 = 1%), 默认 1%
@@ -286,6 +291,10 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyRechargeAmountTiers, Value: "10,50,100,500"},                      // 弹窗快捷金额(元)
 		{Key: SettingKeyRechargeBonusEnabled, Value: "false"},                             // 满赠默认关(D6)
 		{Key: SettingKeyRechargeBonusRules, Value: ""},                                    // 满赠规则, 如 100:5,500:10
+		{Key: SettingKeyReferralEnabled, Value: "false"},                                  // 邀请返佣默认关
+		{Key: SettingKeyReferralRegisterBonus, Value: "0"},                                // 受邀注册奖励(USD)
+		{Key: SettingKeyReferralCommissionRate, Value: "0.05"},                            // 充值返佣比例(5%)
+		{Key: SettingKeyReferralCommissionCap, Value: "0"},                                // 单笔返佣上限(0 不限)
 		{Key: SettingKeyWithdrawalMinAmount, Value: "50"},                                 // 单笔最低提现额(收益池口径)
 		{Key: SettingKeyWithdrawalFeeRate, Value: "0.01"},                                 // 手续费 1%
 		{Key: SettingKeyWithdrawalFeeMin, Value: "1"},                                     // 最低手续费 1
@@ -453,9 +462,21 @@ func (s *Setting) Validate() error {
 			return fmt.Errorf("minimum recharge amount must be a non-negative number")
 		}
 		return nil
-	case SettingKeyRechargeBonusEnabled:
+	case SettingKeyRechargeBonusEnabled, SettingKeyReferralEnabled:
 		if _, err := strconv.ParseBool(s.Value); err != nil {
 			return fmt.Errorf("%s must be a boolean", s.Key)
+		}
+		return nil
+	case SettingKeyReferralRegisterBonus, SettingKeyReferralCommissionCap:
+		value, err := strconv.ParseFloat(s.Value, 64)
+		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			return fmt.Errorf("%s must be a non-negative finite number", s.Key)
+		}
+		return nil
+	case SettingKeyReferralCommissionRate:
+		rate, err := strconv.ParseFloat(s.Value, 64)
+		if err != nil || rate < 0 || rate > 1 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			return fmt.Errorf("referral commission rate must be between 0 and 1")
 		}
 		return nil
 	case SettingKeyRechargeBonusRules:

@@ -16,7 +16,7 @@ import { IconButton } from '@/components/common/IconButton';
 import { ModelRuleEditor } from '@/components/modules/model/RuleEditor';
 import { useModelAutoAddRules } from '@/api/model-rule';
 import { modelProbeRequest, useModelProbe } from './probe';
-import { applyGrantToggle, grantColumns, sparkColumnVisible, videoColumnVisible } from './grantColumns';
+import { applyGrantToggle, audioColumnVisible, embeddingColumnVisible, grantColumns, sparkColumnVisible, videoColumnVisible } from './grantColumns';
 import { grantKey, type ChannelFormState } from './state';
 
 // GrantCells 渲染一行右侧固定的协议格加一个删除格: chat, response, message, image,
@@ -233,6 +233,8 @@ export function FormGrants({ state, setState }: {
                             t('grantProtocols'),
                             videoColumnVisible(state) ? t('grantProtocolVideo') : '',
                             sparkColumnVisible(state) ? t('grantProtocolSpark') : '',
+                            embeddingColumnVisible(state) ? t('grantProtocolEmbedding') : '',
+                            audioColumnVisible(state) ? t('grantProtocolAudio') : '',
                         ].filter((part) => part !== '').join(' / ')}
                     </span>
                     {/* 表头覆盖全部模型全部凭据, 故勾选即批量, 删除即清空全部模型及其授权。 */}

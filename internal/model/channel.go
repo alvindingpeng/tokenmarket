@@ -3,7 +3,7 @@ package model
 import "time"
 
 // 渠道支持的上游线协议, 以位掩码存储, 一条渠道授权可同时支持多个协议。
-type Protocol uint8
+type Protocol uint16
 
 // 协议位从 1 << 1 开始, 1 << 0 保留待用; 位值会落库并与前端交互, 不可再变更。
 // 媒体协议位 1<<4 / 1<<5 是 P1 阶段为生图/生视频预留的, 视频位暂未实现但已在位掩码中占好坑:
@@ -16,6 +16,8 @@ const (
 	ProtocolOpenAIVideo          Protocol = 1 << 5 // OpenAI Videos 协议: 创建用 POST /videos, 后续用 GET/DELETE /videos/:id; 出站见 internal/relay/video.go。
 	ProtocolXunfeiSparkWS        Protocol = 1 << 6 // 科大讯飞星火原生 WebSocket 协议。
 	ProtocolGeminiCLI            Protocol = 1 << 7 // Gemini CLI 订阅渠道: v1internal:generateContent 信封协议。
+	ProtocolOpenAIEmbedding      Protocol = 1 << 8 // OpenAI Embeddings 协议 (/v1/embeddings)。
+	ProtocolOpenAIAudio          Protocol = 1 << 9 // OpenAI Audio 协议 (/v1/audio/speech, /v1/audio/transcriptions)。
 )
 
 // 上游在标准协议之上的方言。
@@ -60,8 +62,11 @@ type ChannelConfig struct {
 	OpenAIResponsePath        string         `json:"openai_response_path" gorm:"column:openai_response_path;default:/v1/responses"`                          // OpenAI Responses 请求路径; 留空由后端填默认路径。
 	OpenAIImageGenerationPath string         `json:"openai_image_generation_path" gorm:"column:openai_image_generation_path;default:/v1/images/generations"` // OpenAI Images 协议: 图像生成请求路径; 留空由后端填默认路径。
 	OpenAIImageEditPath       string         `json:"openai_image_edit_path" gorm:"column:openai_image_edit_path;default:/v1/images/edits"`                   // OpenAI Images 协议: 图像编辑请求路径; 留空由后端填默认路径。
-	OpenAIVideoBasePath       string         `json:"openai_video_base_path" gorm:"column:openai_video_base_path;default:/v1"`                                // OpenAI Videos 协议: 视频接口基路径; 留空由后端填默认路径。
-	AnthropicMessagePath      string         `json:"anthropic_message_path" gorm:"column:anthropic_message_path;default:/v1/messages"`                       // Anthropic Messages 请求路径; 留空由后端填默认路径。
+	OpenAIVideoBasePath          string         `json:"openai_video_base_path" gorm:"column:openai_video_base_path;default:/v1"`                                      // OpenAI Videos 协议: 视频接口基路径; 留空由后端填默认路径。
+	OpenAIEmbeddingPath          string         `json:"openai_embedding_path" gorm:"column:openai_embedding_path;default:/v1/embeddings"`                     // OpenAI Embeddings 请求路径; 留空由后端填默认路径。
+	OpenAIAudioSpeechPath        string         `json:"openai_audio_speech_path" gorm:"column:openai_audio_speech_path;default:/v1/audio/speech"`             // OpenAI Audio TTS 请求路径; 留空由后端填默认路径。
+	OpenAIAudioTranscriptionPath string         `json:"openai_audio_transcription_path" gorm:"column:openai_audio_transcription_path;default:/v1/audio/transcriptions"` // OpenAI Audio STT 请求路径; 留空由后端填默认路径。
+	AnthropicMessagePath         string         `json:"anthropic_message_path" gorm:"column:anthropic_message_path;default:/v1/messages"`                       // Anthropic Messages 请求路径; 留空由后端填默认路径。
 	Proxy                     bool           `json:"proxy" gorm:"default:false"`                                                                             // 是否使用代理。
 	ChannelProxy              string         `json:"channel_proxy"`                                                                                          // 渠道专用代理地址; 留空表示不用渠道专用代理。[覆盖范围外] 可能含 user:pass 凭据, 当前不落库加密。
 	GeminiProject             string         `json:"gemini_project" gorm:"column:gemini_project"`                                                            // GCP project ID 用于 Gemini CLI 渠道; 留空则由 onboardUser 自动分配。

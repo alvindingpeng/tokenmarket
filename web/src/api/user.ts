@@ -53,6 +53,7 @@ export type UserView = {
     total_revenue: number;
     total_recharged: number;
     created_at: string;
+    invite_code?: string;
     // timezone 时区偏好(IANA 名, 如 Asia/Shanghai)。空串或字段缺省 = 跟随服务器时区,
     // 后端对从未设置过的老账号返回的就是这个值 —— 界面据此把第一项显示为"跟随服务器"。
     timezone?: string;
@@ -78,6 +79,7 @@ export interface UserRegisterRequest {
     email: string;
     email_code: string;
     reason?: string;
+    invite_code?: string;
 }
 
 /**

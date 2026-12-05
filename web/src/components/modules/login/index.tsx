@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslations } from 'use-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from "@/components/ui/button"
@@ -42,6 +42,11 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
   // codeCooldown 发码按钮倒计时: 交给 useCountdown 统一管理定时器生命周期(卸载即停表)。
   const { remaining: codeCooldown, start: startCooldown } = useCountdown()
   const [reason, setReason] = useState("") // reason 为渠道商注册的申请理由。
+  const [inviteCode, setInviteCode] = useState(() => {
+    if (typeof window === 'undefined') return "";
+    return new URLSearchParams(window.location.search).get('ref')?.trim() ?? "";
+  })
+  const autoSwitchedRef = useRef(false)
   const [trustDevice, setTrustDevice] = useState(false) // trustDevice 表示是否请求后端签发 30 天登录凭证。
   const [apiKey, setApiKey] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -49,6 +54,13 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
 
   // 注册开关由后端决定: 默认关闭, 管理员开启后登录页才出现注册入口。
   const { data: registerConfig } = useQuery(registerConfigQueryOptions)
+
+  useEffect(() => {
+    if (!autoSwitchedRef.current && inviteCode.trim() && registerConfig?.user_enabled) {
+      autoSwitchedRef.current = true
+      setMode('register-user')
+    }
+  }, [inviteCode, registerConfig?.user_enabled])
   // 站点身份文案同样来自后端「系统信息配置」, 留空回退默认品牌名。
   const { data: site } = useSiteConfig()
 
@@ -119,6 +131,7 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
           email,
           email_code: emailCode,
           reason: mode === 'register-reseller' ? reason : undefined,
+          invite_code: inviteCode.trim() || undefined,
         })
         setRegisterNotice(registerConfig?.approval_required ? t('registerPending') : t('registerSuccess'))
         setMode('user')
@@ -346,6 +359,18 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
                       required
                       disabled={isPending}
                     />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="register-invite-code">{t('inviteCode')}</FieldLabel>
+                    <Input
+                      id="register-invite-code"
+                      type="text"
+                      placeholder={t('inviteCodePlaceholder')}
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      disabled={isPending}
+                    />
+                    <FieldDescription>{t('inviteCodeHint')}</FieldDescription>
                   </Field>
                   {mode === 'register-reseller' && (
                     <Field>

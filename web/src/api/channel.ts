@@ -21,6 +21,8 @@ export const Protocol = {
     OpenAIVideo: 1 << 5,
     XunfeiSpark: 1 << 6, // 讯飞星火协议。1 << 0 保留, 新位只能顺延; 落库后与后端 model.Protocol 一致, 同样不可再变更。
     GeminiCLI: 1 << 7, // Gemini CLI 订阅信封协议(v1internal:generateContent); 与后端 model.ProtocolGeminiCLI 对齐。
+    OpenAIEmbedding: 1 << 8, // 向量嵌入协议 (/v1/embeddings)。
+    OpenAIAudio: 1 << 9, // 语音合成与转写协议 (/v1/audio/speech, /v1/audio/transcriptions)。
 } as const;
 
 // Dialect 是上游在标准协议之上的方言，决定出站转换器的厂商特化配置。

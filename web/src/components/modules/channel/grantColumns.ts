@@ -38,6 +38,8 @@ export function grantColumns(state: ChannelFormState): number[] {
     if (state.dialect === 'generic' || hasBit(state, Protocol.OpenAIVideo)) columns.push(Protocol.OpenAIVideo);
     if (state.dialect === 'xunfei' || hasBit(state, Protocol.XunfeiSpark)) columns.push(Protocol.XunfeiSpark);
     if (state.dialect === 'subscription' || hasBit(state, Protocol.GeminiCLI)) columns.push(Protocol.GeminiCLI);
+    if (hasBit(state, Protocol.OpenAIEmbedding)) columns.push(Protocol.OpenAIEmbedding);
+    if (hasBit(state, Protocol.OpenAIAudio)) columns.push(Protocol.OpenAIAudio);
     return columns;
 }
 
@@ -51,6 +53,12 @@ export function sparkColumnVisible(state: ChannelFormState): boolean {
 }
 export function geminiColumnVisible(state: ChannelFormState): boolean {
     return grantColumns(state).includes(Protocol.GeminiCLI);
+}
+export function embeddingColumnVisible(state: ChannelFormState): boolean {
+    return grantColumns(state).includes(Protocol.OpenAIEmbedding);
+}
+export function audioColumnVisible(state: ChannelFormState): boolean {
+    return grantColumns(state).includes(Protocol.OpenAIAudio);
 }
 
 // applyGrantToggle 按勾选控件**当前**的三态算出下一态并写回 grants, 返回新的 Map(不改入参)。

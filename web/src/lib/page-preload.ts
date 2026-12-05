@@ -4,6 +4,7 @@ import type { Page } from '@/stores/app';
 export const pageImports = {
     home: () => import('@/components/modules/home'),
     market: () => import('@/components/modules/market'),
+    playground: () => import('@/components/modules/playground'),
     channel: () => import('@/components/modules/channel'),
     accounts: () => import('@/components/modules/accounts'),
     group: () => import('@/components/modules/group'),

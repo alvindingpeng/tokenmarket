@@ -1,0 +1,387 @@
+package op
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/alvindingpeng/switchyard/internal/db"
+	"github.com/alvindingpeng/switchyard/internal/model"
+	"gorm.io/gorm"
+)
+
+// QuotaPackPlanInput defines create/update fields for a quota pack plan.
+type QuotaPackPlanInput struct {
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	Price         float64  `json:"price"`
+	QuotaAmount   float64  `json:"quota_amount"`
+	DurationDays  int      `json:"duration_days"`
+	DailyLimit    float64  `json:"daily_limit"`
+	AllowedModels []string `json:"allowed_models"`
+	Enabled       bool     `json:"enabled"`
+	SortOrder     int      `json:"sort_order"`
+}
+
+func normalizeQuotaPackInput(in QuotaPackPlanInput) (QuotaPackPlanInput, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Description = strings.TrimSpace(in.Description)
+	if in.Name == "" || len(in.Name) > 120 {
+		return in, fmt.Errorf("plan name is required")
+	}
+	if math.IsNaN(in.Price) || math.IsInf(in.Price, 0) || in.Price < 0 {
+		return in, fmt.Errorf("price must be non-negative")
+	}
+	if math.IsNaN(in.QuotaAmount) || math.IsInf(in.QuotaAmount, 0) || in.QuotaAmount <= 0 {
+		return in, fmt.Errorf("quota amount must be positive")
+	}
+	if in.DurationDays <= 0 || in.DurationDays > 3650 {
+		return in, fmt.Errorf("duration days must be between 1 and 3650")
+	}
+	if math.IsNaN(in.DailyLimit) || math.IsInf(in.DailyLimit, 0) || in.DailyLimit < 0 {
+		return in, fmt.Errorf("daily limit must be non-negative")
+	}
+	cleaned := make([]string, 0, len(in.AllowedModels))
+	for _, m := range in.AllowedModels {
+		if t := strings.TrimSpace(m); t != "" && !slices.Contains(cleaned, t) {
+			cleaned = append(cleaned, t)
+		}
+	}
+	in.AllowedModels = cleaned
+	return in, nil
+}
+
+// QuotaPackPlanList returns plans sorted by sort_order, optionally filtering enabled-only plans.
+func QuotaPackPlanList(ctx context.Context, onlyEnabled bool) ([]model.QuotaPackPlan, error) {
+	q := db.GetDB().WithContext(ctx).Order("sort_order ASC, id ASC")
+	if onlyEnabled {
+		q = q.Where("enabled = ?", true)
+	}
+	plans := []model.QuotaPackPlan{}
+	if err := q.Find(&plans).Error; err != nil {
+		return nil, err
+	}
+	return plans, nil
+}
+
+// QuotaPackPlanCreate creates a new quota pack plan.
+func QuotaPackPlanCreate(ctx context.Context, in QuotaPackPlanInput) (model.QuotaPackPlan, error) {
+	norm, err := normalizeQuotaPackInput(in)
+	if err != nil {
+		return model.QuotaPackPlan{}, err
+	}
+	plan := model.QuotaPackPlan{
+		Name:          norm.Name,
+		Description:   norm.Description,
+		Price:         norm.Price,
+		QuotaAmount:   norm.QuotaAmount,
+		DurationDays:  norm.DurationDays,
+		DailyLimit:    norm.DailyLimit,
+		AllowedModels: norm.AllowedModels,
+		Enabled:       norm.Enabled,
+		SortOrder:     norm.SortOrder,
+	}
+	if err := db.GetDB().WithContext(ctx).Create(&plan).Error; err != nil {
+		return model.QuotaPackPlan{}, err
+	}
+	return plan, nil
+}
+
+// QuotaPackPlanUpdate updates an existing quota pack plan.
+func QuotaPackPlanUpdate(ctx context.Context, id uint, in QuotaPackPlanInput) (model.QuotaPackPlan, error) {
+	norm, err := normalizeQuotaPackInput(in)
+	if err != nil {
+		return model.QuotaPackPlan{}, err
+	}
+	var plan model.QuotaPackPlan
+	if err := db.GetDB().WithContext(ctx).First(&plan, id).Error; err != nil {
+		return model.QuotaPackPlan{}, err
+	}
+	plan.Name = norm.Name
+	plan.Description = norm.Description
+	plan.Price = norm.Price
+	plan.QuotaAmount = norm.QuotaAmount
+	plan.DurationDays = norm.DurationDays
+	plan.DailyLimit = norm.DailyLimit
+	plan.AllowedModels = norm.AllowedModels
+	plan.Enabled = norm.Enabled
+	plan.SortOrder = norm.SortOrder
+	if err := db.GetDB().WithContext(ctx).Save(&plan).Error; err != nil {
+		return model.QuotaPackPlan{}, err
+	}
+	return plan, nil
+}
+
+// QuotaPackPlanDelete removes a quota pack plan template (existing user instances remain intact).
+func QuotaPackPlanDelete(ctx context.Context, id uint) error {
+	res := db.GetDB().WithContext(ctx).Delete(&model.QuotaPackPlan{}, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// QuotaPackPurchase buys an enabled plan using the user's available wallet balance.
+func QuotaPackPurchase(ctx context.Context, userID uint, planID uint) (model.UserQuotaPack, error) {
+	var plan model.QuotaPackPlan
+	if err := db.GetDB().WithContext(ctx).First(&plan, planID).Error; err != nil {
+		return model.UserQuotaPack{}, fmt.Errorf("quota pack plan not found")
+	}
+	if !plan.Enabled {
+		return model.UserQuotaPack{}, fmt.Errorf("quota pack plan is disabled")
+	}
+
+	now := time.Now()
+	pack := model.UserQuotaPack{
+		UserID:        userID,
+		PlanID:        plan.ID,
+		PlanName:      plan.Name,
+		TotalQuota:    plan.QuotaAmount,
+		UsedQuota:     0,
+		DailyLimit:    plan.DailyLimit,
+		DailyUsed:     0,
+		DailyResetDay: now.Format("2006-01-02"),
+		AllowedModels: slices.Clone(plan.AllowedModels),
+		StartsAt:      now,
+		ExpiresAt:     now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour),
+		Status:        model.QuotaPackStatusActive,
+	}
+
+	err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if plan.Price > 0 {
+			debit := tx.Exec(
+				"UPDATE users SET balance = balance - ? WHERE id = ? AND balance - frozen >= ?",
+				plan.Price, userID, plan.Price,
+			)
+			if debit.Error != nil {
+				return debit.Error
+			}
+			if debit.RowsAffected != 1 {
+				return errInsufficientBalance
+			}
+			if err := ledgerRecord(tx, model.BillingLedger{
+				UserID:       userID,
+				Kind:         model.LedgerKindPackPurchase,
+				Amount:       -plan.Price,
+				BalanceAfter: balanceOf(tx, userID),
+				Note:         fmt.Sprintf("购买额度包 %s", plan.Name),
+			}); err != nil {
+				return err
+			}
+		}
+		return tx.Create(&pack).Error
+	})
+	if err != nil {
+		return model.UserQuotaPack{}, err
+	}
+	UserTouchBalance(userID)
+	return pack, nil
+}
+
+// QuotaPackGrantAdmin assigns a quota pack plan to a user without charging wallet balance.
+func QuotaPackGrantAdmin(ctx context.Context, userID uint, planID uint) (model.UserQuotaPack, error) {
+	if _, err := UserGetByID(userID); err != nil {
+		return model.UserQuotaPack{}, err
+	}
+	var plan model.QuotaPackPlan
+	if err := db.GetDB().WithContext(ctx).First(&plan, planID).Error; err != nil {
+		return model.UserQuotaPack{}, fmt.Errorf("quota pack plan not found")
+	}
+	now := time.Now()
+	pack := model.UserQuotaPack{
+		UserID:        userID,
+		PlanID:        plan.ID,
+		PlanName:      plan.Name,
+		TotalQuota:    plan.QuotaAmount,
+		UsedQuota:     0,
+		DailyLimit:    plan.DailyLimit,
+		DailyUsed:     0,
+		DailyResetDay: now.Format("2006-01-02"),
+		AllowedModels: slices.Clone(plan.AllowedModels),
+		StartsAt:      now,
+		ExpiresAt:     now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour),
+		Status:        model.QuotaPackStatusActive,
+	}
+	if err := db.GetDB().WithContext(ctx).Create(&pack).Error; err != nil {
+		return model.UserQuotaPack{}, err
+	}
+	return pack, nil
+}
+
+// QuotaPackListUser lists a user's quota packs after refreshing expired statuses and daily counters.
+func QuotaPackListUser(ctx context.Context, userID uint) ([]model.UserQuotaPack, error) {
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	_ = db.GetDB().WithContext(ctx).Model(&model.UserQuotaPack{}).
+		Where("user_id = ? AND status = ? AND expires_at <= ?", userID, model.QuotaPackStatusActive, now).
+		Update("status", model.QuotaPackStatusExpired).Error
+
+	packs := []model.UserQuotaPack{}
+	if err := db.GetDB().WithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("CASE WHEN status = 'active' THEN 0 ELSE 1 END, expires_at ASC, id DESC").
+		Find(&packs).Error; err != nil {
+		return nil, err
+	}
+	for i := range packs {
+		if packs[i].DailyResetDay != today {
+			packs[i].DailyUsed = 0
+			packs[i].DailyResetDay = today
+		}
+	}
+	return packs, nil
+}
+
+func packAllowsModel(pack model.UserQuotaPack, groupModel string) bool {
+	if len(pack.AllowedModels) == 0 || groupModel == "" {
+		return true
+	}
+	return slices.Contains(pack.AllowedModels, groupModel)
+}
+
+// packReserveTx tries to reserve up to `estimate` from the user's earliest-expiring active quota pack.
+func packReserveTx(tx *gorm.DB, userID uint, groupModel string, estimate float64) (uint64, float64, error) {
+	if estimate <= 0 {
+		return 0, 0, nil
+	}
+	now := time.Now()
+	today := now.Format("2006-01-02")
+
+	var packs []model.UserQuotaPack
+	if err := tx.Where("user_id = ? AND status = ? AND expires_at > ?", userID, model.QuotaPackStatusActive, now).
+		Order("expires_at ASC, id ASC").
+		Find(&packs).Error; err != nil {
+		return 0, 0, err
+	}
+
+	for _, pack := range packs {
+		if !packAllowsModel(pack, groupModel) {
+			continue
+		}
+		dailyUsed := pack.DailyUsed
+		if pack.DailyResetDay != today {
+			dailyUsed = 0
+		}
+		remaining := pack.TotalQuota - pack.UsedQuota
+		if remaining <= 1e-9 {
+			_ = tx.Model(&model.UserQuotaPack{}).Where("id = ?", pack.ID).Update("status", model.QuotaPackStatusExhausted).Error
+			continue
+		}
+		avail := remaining
+		if pack.DailyLimit > 0 {
+			dailyAvail := pack.DailyLimit - dailyUsed
+			if dailyAvail <= 1e-9 {
+				continue
+			}
+			if dailyAvail < avail {
+				avail = dailyAvail
+			}
+		}
+		hold := min(estimate, avail)
+		if hold <= 1e-9 {
+			continue
+		}
+		nextUsed := pack.UsedQuota + hold
+		nextDaily := dailyUsed + hold
+		nextStatus := model.QuotaPackStatusActive
+		if nextUsed >= pack.TotalQuota-1e-9 {
+			nextStatus = model.QuotaPackStatusExhausted
+		}
+		if err := tx.Model(&model.UserQuotaPack{}).Where("id = ?", pack.ID).Updates(map[string]any{
+			"used_quota":      nextUsed,
+			"daily_used":      nextDaily,
+			"daily_reset_day": today,
+			"status":          nextStatus,
+		}).Error; err != nil {
+			return 0, 0, err
+		}
+		return pack.ID, hold, nil
+	}
+	return 0, 0, nil
+}
+
+// packSettleTx settles actualUserCost against a reserved quota pack, refunding excess hold or consuming extra remaining quota if available.
+func packSettleTx(tx *gorm.DB, packID uint64, packHeld float64, actualUserCost float64) (float64, error) {
+	if packID == 0 || packHeld <= 0 {
+		return 0, nil
+	}
+	var pack model.UserQuotaPack
+	if err := tx.First(&pack, packID).Error; err != nil {
+		return 0, nil
+	}
+
+	today := time.Now().Format("2006-01-02")
+	dailyUsed := pack.DailyUsed
+	if pack.DailyResetDay != today {
+		// Day rolled over between reserve and settle; treat today's usage as just the hold if still bounded.
+		dailyUsed = packHeld
+	}
+
+	// Extra capacity still available on this pack beyond what was already held.
+	maxByTotal := packHeld + max(0, pack.TotalQuota-pack.UsedQuota)
+	maxAllowed := maxByTotal
+	if pack.DailyLimit > 0 {
+		maxByDaily := packHeld + max(0, pack.DailyLimit-dailyUsed)
+		if maxByDaily < maxAllowed {
+			maxAllowed = maxByDaily
+		}
+	}
+
+	packActual := min(max(0, actualUserCost), maxAllowed)
+	delta := packActual - packHeld // negative => refund to pack, positive => consume extra
+
+	nextUsed := max(0, pack.UsedQuota+delta)
+	nextDaily := max(0, dailyUsed+delta)
+	nextStatus := pack.Status
+	if time.Now().After(pack.ExpiresAt) {
+		nextStatus = model.QuotaPackStatusExpired
+	} else if nextUsed >= pack.TotalQuota-1e-9 {
+		nextStatus = model.QuotaPackStatusExhausted
+	} else {
+		nextStatus = model.QuotaPackStatusActive
+	}
+
+	if err := tx.Model(&model.UserQuotaPack{}).Where("id = ?", pack.ID).Updates(map[string]any{
+		"used_quota":      nextUsed,
+		"daily_used":      nextDaily,
+		"daily_reset_day": today,
+		"status":          nextStatus,
+	}).Error; err != nil {
+		return 0, err
+	}
+	return packActual, nil
+}
+
+// packReleaseTx returns a held amount back to the quota pack when a request fails with zero usage.
+func packReleaseTx(tx *gorm.DB, packID uint64, packHeld float64) error {
+	if packID == 0 || packHeld <= 0 {
+		return nil
+	}
+	var pack model.UserQuotaPack
+	if err := tx.First(&pack, packID).Error; err != nil {
+		return nil
+	}
+	today := time.Now().Format("2006-01-02")
+	nextUsed := max(0, pack.UsedQuota-packHeld)
+	nextDaily := pack.DailyUsed
+	if pack.DailyResetDay == today {
+		nextDaily = max(0, pack.DailyUsed-packHeld)
+	}
+	nextStatus := pack.Status
+	if time.Now().After(pack.ExpiresAt) {
+		nextStatus = model.QuotaPackStatusExpired
+	} else if nextUsed < pack.TotalQuota-1e-9 {
+		nextStatus = model.QuotaPackStatusActive
+	}
+	return tx.Model(&model.UserQuotaPack{}).Where("id = ?", pack.ID).Updates(map[string]any{
+		"used_quota": nextUsed,
+		"daily_used": nextDaily,
+		"status":     nextStatus,
+	}).Error
+}

@@ -25,6 +25,13 @@ func init() {
 			router.NewRoute("/models", http.MethodGet).
 				Handle(listMarketModels),
 		)
+
+	// 公开模型价格目录(Landing Page): 无需登录, 返回脱敏后的模型与最低可用价格区间。
+	router.NewGroupRouter("/api/v1/public").
+		AddRoute(
+			router.NewRoute("/market/models", http.MethodGet).
+				Handle(listPublicMarketModels),
+		)
 }
 
 // 广场排序维度。每个维度自带唯一的最优方向, 因此请求只给维度不给方向:
@@ -175,8 +182,115 @@ type marketCatalogResponse struct {
 // 筛选与排序一律在服务端: 前端不重排。否则"按成功率排序"会与分页/局部筛选叠加出两套顺序。
 func listMarketModels(c *gin.Context) {
 	userID, role := middleware.CurrentUser(c)
-	scope := model.Scope{ID: userID, Role: role}
+	catalog := buildMarketCatalog(c, model.Scope{ID: userID, Role: role})
+	resp.Success(c, catalog)
+}
 
+type publicMarketModelView struct {
+	Name            string                `json:"name"`
+	Brand           string                `json:"brand"`
+	Kind            string                `json:"kind"`
+	Available       bool                  `json:"available"`
+	ChannelCount    int                   `json:"channel_count"`
+	AvailableCount  int                   `json:"available_count"`
+	Unpriced        bool                  `json:"unpriced"`
+	MinInputPrice   float64               `json:"min_input_price,omitempty"`
+	MinOutputPrice  float64               `json:"min_output_price,omitempty"`
+	MinPerCallPrice float64               `json:"min_per_call_price,omitempty"`
+	PriceCurrency   string                `json:"price_currency,omitempty"`
+	PriceUnit       string                `json:"price_unit,omitempty"`
+	WaitMs          float64               `json:"wait_ms,omitempty"`
+	Success         float64               `json:"success,omitempty"`
+	Samples         int                   `json:"samples"`
+	MetricsSource   string                `json:"metrics_source"`
+	QualityBand     *op.MarketQualityBand `json:"quality_band,omitempty"`
+}
+
+type publicMarketCatalogResponse struct {
+	Models    []publicMarketModelView `json:"models"`
+	Brands    []string                `json:"brands"`
+	UpdatedAt time.Time               `json:"updated_at"`
+}
+
+func listPublicMarketModels(c *gin.Context) {
+	catalog := buildMarketCatalog(c, model.Scope{Role: model.RoleUser})
+	publicModels := make([]publicMarketModelView, 0, len(catalog.Models))
+	for _, entry := range catalog.Models {
+		availCount := 0
+		var bestPriced *marketChannelView
+		var firstAvail *marketChannelView
+		var bestQuality *op.MarketQualityBand
+		for i := range entry.Channels {
+			ch := &entry.Channels[i]
+			if ch.QualityBand != nil && bestQuality == nil {
+				bestQuality = ch.QualityBand
+			}
+			if !ch.Available {
+				continue
+			}
+			availCount++
+			if firstAvail == nil {
+				firstAvail = ch
+			}
+			if !ch.Unpriced && ch.SortPrice() > 0 {
+				if bestPriced == nil || ch.SortPrice() < bestPriced.SortPrice() {
+					bestPriced = ch
+				}
+			}
+		}
+		ref := bestPriced
+		if ref == nil {
+			ref = firstAvail
+		}
+		if ref == nil && len(entry.Channels) > 0 {
+			ref = &entry.Channels[0]
+		}
+		kind := "text"
+		if ref != nil && ref.Kind != "" {
+			kind = string(ref.Kind)
+		}
+		item := publicMarketModelView{
+			Name:           entry.Name,
+			Brand:          entry.Brand,
+			Kind:           kind,
+			Available:      availCount > 0,
+			ChannelCount:   len(entry.Channels),
+			AvailableCount: availCount,
+			Unpriced:       bestPriced == nil,
+			WaitMs:         entry.WaitMs,
+			Success:        entry.Success,
+			Samples:        entry.Samples,
+			MetricsSource:  entry.MetricsSource,
+			QualityBand:    bestQuality,
+		}
+		if bestPriced != nil {
+			item.PriceCurrency = bestPriced.PriceCurrency
+			if bestPriced.UserMedia.PerImage > 0 {
+				item.MinPerCallPrice = bestPriced.UserMedia.PerImage
+				item.PriceUnit = "image"
+			} else if bestPriced.UserMedia.PerSecond > 0 {
+				item.MinPerCallPrice = bestPriced.UserMedia.PerSecond
+				item.PriceUnit = "second"
+			} else if bestPriced.UserMedia.PerVideo > 0 {
+				item.MinPerCallPrice = bestPriced.UserMedia.PerVideo
+				item.PriceUnit = "video"
+			} else {
+				item.MinInputPrice = bestPriced.UserPrice.Input
+				item.MinOutputPrice = bestPriced.UserPrice.Output
+				item.PriceUnit = "tokens"
+			}
+		}
+		publicModels = append(publicModels, item)
+	}
+	c.Header("Cache-Control", "public, max-age=30")
+	resp.Success(c, publicMarketCatalogResponse{
+		Models:    publicModels,
+		Brands:    catalog.Brands,
+		UpdatedAt: catalog.UpdatedAt,
+	})
+}
+
+func buildMarketCatalog(c *gin.Context, scope model.Scope) marketCatalogResponse {
 	models := op.MarketCatalog(scope)
 	views := marketScoreIndex(relay.ModelScoreViews())
 	now := time.Now()
@@ -273,7 +387,7 @@ func listMarketModels(c *gin.Context) {
 	sortMarketModels(out, marketSortOf(c))
 	sort.Strings(brands)
 
-	resp.Success(c, marketCatalogResponse{Models: out, Brands: brands, UpdatedAt: now})
+	return marketCatalogResponse{Models: out, Brands: brands, UpdatedAt: now}
 }
 
 // marketScoreIndex 把 relay 的指标视图按渠道模型主键索引化, 供每条挂牌行查自己的成绩。

@@ -285,3 +285,40 @@ func TestMarketUpdatedAtIsRecent(t *testing.T) {
 		t.Fatalf("updated_at = %v, want a fresh timestamp", payload.UpdatedAt)
 	}
 }
+
+func TestPublicMarketRouteAnonymousAndSanitized(t *testing.T) {
+	marketAPIEnv(t)
+	marketSeed(t, "upstream-secret-name", "1001", "gpt-4o", "", model.LLMPrice{Input: 2.5, Output: 10}, nil)
+
+	engine := gin.New()
+	engine.GET("/api/v1/public/market/models", listPublicMarketModels)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/public/market/models", nil)
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("public market status = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "max-age=30") {
+		t.Fatalf("Cache-Control = %q, want max-age=30", cc)
+	}
+	body := w.Body.String()
+	for _, secret := range []string{"upstream-secret-name", "channel_grant_id", "channel_model_id", "in_groups", "supply_price"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("public market leaks %q: %s", secret, body)
+		}
+	}
+	var payload struct {
+		Data publicMarketCatalogResponse `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal public market: %v", err)
+	}
+	if len(payload.Data.Models) != 1 || payload.Data.Models[0].Name != "gpt-4o" {
+		t.Fatalf("unexpected public models: %+v", payload.Data.Models)
+	}
+	if payload.Data.Models[0].Unpriced || payload.Data.Models[0].MinInputPrice <= 0 {
+		t.Fatalf("expected priced public model: %+v", payload.Data.Models[0])
+	}
+}
