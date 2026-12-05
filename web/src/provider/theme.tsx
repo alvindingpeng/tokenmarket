@@ -1,12 +1,20 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-type Theme = 'light' | 'dark' | 'system' | 'white' | 'compact';
+type Theme = 'light' | 'dark' | 'system' | 'white' | 'compact' | 'atelier';
 type ResolvedTheme = 'light' | 'dark';
+
+const LAST_CLASSIC_KEY = 'theme-last-classic';
+const VALID_THEMES = new Set<Theme>(['light', 'dark', 'system', 'white', 'compact', 'atelier']);
+
+function isThemeValue(value: string | null): value is Theme {
+    return value !== null && VALID_THEMES.has(value as Theme);
+}
 
 interface ThemeContextValue {
     theme: Theme;
     resolvedTheme: ResolvedTheme;
     setTheme: (theme: string) => void;
+    toggleAtelier: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -14,14 +22,12 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
     const [theme, setThemeState] = useState<Theme>(() => {
         const storedTheme = localStorage.getItem('theme');
-        return storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system' || storedTheme === 'white' || storedTheme === 'compact'
-            ? storedTheme
-            : 'system';
+        return isThemeValue(storedTheme) ? storedTheme : 'system';
     });
     const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() =>
         window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     );
-    const resolvedTheme = theme === 'system' ? systemTheme : theme === 'dark' ? 'dark' : 'light';
+    const resolvedTheme: ResolvedTheme = theme === 'system' ? systemTheme : theme === 'dark' ? 'dark' : 'light';
 
     useEffect(() => {
         const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -36,25 +42,41 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         const root = document.documentElement;
+        const isAtelier = theme === 'atelier';
+        const isWhite = theme === 'white' || theme === 'compact';
         root.classList.toggle('dark', resolvedTheme === 'dark');
-        root.classList.toggle('theme-white', theme === 'white' || theme === 'compact');
+        root.classList.toggle('theme-white', isWhite);
         root.classList.toggle('theme-compact', theme === 'compact');
+        root.classList.toggle('theme-atelier', isAtelier);
         root.style.colorScheme = resolvedTheme;
         document.querySelector('meta[name="theme-color"]')?.setAttribute(
             'content',
-            theme === 'white' || theme === 'compact' ? '#f7f8fa' : resolvedTheme === 'dark' ? '#413a2c' : '#eae9e3'
+            isAtelier ? '#f8f7f4' : isWhite ? '#f7f8fa' : resolvedTheme === 'dark' ? '#413a2c' : '#eae9e3'
         );
         localStorage.setItem('theme', theme);
+        if (!isAtelier) {
+            localStorage.setItem(LAST_CLASSIC_KEY, theme);
+        }
     }, [resolvedTheme, theme]);
 
     const setTheme = (value: string) => {
-        if (value === 'light' || value === 'dark' || value === 'system' || value === 'white' || value === 'compact') {
+        if (isThemeValue(value)) {
             setThemeState(value);
         }
     };
 
+    const toggleAtelier = () => {
+        if (theme === 'atelier') {
+            const last = localStorage.getItem(LAST_CLASSIC_KEY);
+            setThemeState(isThemeValue(last) && last !== 'atelier' ? last : 'white');
+            return;
+        }
+        localStorage.setItem(LAST_CLASSIC_KEY, theme);
+        setThemeState('atelier');
+    };
+
     return (
-        <ThemeContext value={{ theme, resolvedTheme, setTheme }}>
+        <ThemeContext value={{ theme, resolvedTheme, setTheme, toggleAtelier }}>
             {children}
         </ThemeContext>
     );

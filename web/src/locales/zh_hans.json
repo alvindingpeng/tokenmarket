@@ -223,6 +223,7 @@
         "appearance": "外观",
         "system": "系统",
         "theme": {
+            "atelier": "雅白画廊",
             "compact": "紧凑工作台",
             "white": "白色模板",
             "label": "主题",
@@ -3923,5 +3924,21 @@
             "action": "操作"
         },
         "accountCount": "{count} 个账号"
+    },
+    "atelier": {
+        "templateLabel": "雅白画廊",
+        "switchToAtelier": "雅白画廊",
+        "switchToClassic": "切回经典版",
+        "collapseSidebar": "收起侧栏",
+        "expandSidebar": "展开侧栏",
+        "openMenu": "打开导航菜单",
+        "closeMenu": "关闭导航菜单",
+        "more": "更多",
+        "groups": {
+            "overview": "总览与探索",
+            "infrastructure": "接入与调度",
+            "billing": "计费与凭证",
+            "operations": "日志与系统"
+        }
     }
 }

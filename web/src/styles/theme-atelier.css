@@ -1,0 +1,203 @@
+/* Atelier Light ("雅白画廊") — isolated light-first editorial design system.
+   All selectors are strictly scoped to :root.theme-atelier / .theme-atelier
+   so switching to any classic theme leaves zero side effects. */
+
+:root.theme-atelier {
+  --background: #f8f7f4;
+  --foreground: #181715;
+  --card: #ffffff;
+  --card-foreground: #181715;
+  --popover: #ffffff;
+  --popover-foreground: #181715;
+  --primary: #1c1b19;
+  --primary-foreground: #faf9f6;
+  --secondary: #f1efea;
+  --secondary-foreground: #2c2a26;
+  --muted: #f3f1ec;
+  --muted-foreground: #6e6a63;
+  --accent: #9a7b4f;
+  --accent-foreground: #ffffff;
+  --destructive: #b9382c;
+  --destructive-foreground: #ffffff;
+  --border: #e7e4dc;
+  --input: #d9d5cb;
+  --ring: #9a7b4f;
+  --chart-1: #1c1b19;
+  --chart-2: #9a7b4f;
+  --chart-3: #4b6378;
+  --chart-4: #7e8f7b;
+  --chart-5: #c8b89a;
+  --sidebar: #fdfcfa;
+  --sidebar-foreground: #3a3731;
+  --sidebar-primary: #181715;
+  --sidebar-primary-foreground: #faf9f6;
+  --sidebar-accent: #f3f0ea;
+  --sidebar-accent-foreground: #181715;
+  --sidebar-border: #eae6de;
+  --sidebar-ring: #9a7b4f;
+  --radius: 0.75rem;
+  --shadow-2xs: 0 1px 2px rgba(24, 23, 21, 0.03);
+  --shadow-xs: 0 1px 3px rgba(24, 23, 21, 0.04);
+  --shadow-sm: 0 1px 2px rgba(24, 23, 21, 0.04), 0 4px 12px -6px rgba(24, 23, 21, 0.06);
+  --shadow: 0 1px 2px rgba(24, 23, 21, 0.04), 0 8px 20px -10px rgba(24, 23, 21, 0.07);
+  --shadow-md: 0 2px 6px rgba(24, 23, 21, 0.05), 0 12px 28px -12px rgba(24, 23, 21, 0.08);
+  --shadow-lg: 0 4px 12px rgba(24, 23, 21, 0.06), 0 18px 36px -14px rgba(24, 23, 21, 0.10);
+}
+
+.theme-atelier body::before,
+.theme-atelier body::after {
+  content: none;
+}
+
+.theme-atelier body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle custom scrollbar for Atelier sidebar on desktop/tablet */
+@media (min-width: 768px) {
+  .theme-atelier .atelier-sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(110, 106, 99, 0.22) transparent;
+  }
+  .theme-atelier .atelier-sidebar-scroll::-webkit-scrollbar {
+    display: block;
+    width: 4px;
+  }
+  .theme-atelier .atelier-sidebar-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(110, 106, 99, 0.22);
+    border-radius: 9999px;
+  }
+  .theme-atelier .atelier-sidebar-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Editorial surface geometry inside Atelier main canvas */
+.theme-atelier .atelier-main .rounded-3xl {
+  border-radius: 1rem;
+}
+
+.theme-atelier .atelier-main {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Home summary cards: crisp alabaster surface + horizontal editorial header */
+.theme-atelier .home-summary-card {
+  display: block;
+  padding: 1.125rem 1.25rem;
+  background: linear-gradient(160deg, #ffffff 60%, #faf8f3 100%);
+  border-color: #e7e4dc;
+  box-shadow: 0 1px 2px rgba(24, 23, 21, 0.03), 0 10px 28px -16px rgba(24, 23, 21, 0.08);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.theme-atelier .home-summary-card:hover {
+  border-color: #d6d1c6;
+  box-shadow: 0 2px 4px rgba(24, 23, 21, 0.04), 0 14px 32px -16px rgba(24, 23, 21, 0.11);
+}
+
+.theme-atelier .home-summary-heading {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0 0.75rem;
+  border-right: 0;
+  border-bottom: 1px solid #ece8df;
+}
+
+.theme-atelier .home-summary-heading h3 {
+  writing-mode: horizontal-tb;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #3a3731;
+}
+
+.theme-atelier .home-summary-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+  padding-top: 0.875rem;
+}
+
+.theme-atelier .home-summary-item {
+  align-items: flex-start;
+  gap: 0.625rem;
+}
+
+.theme-atelier .home-summary-item > div:first-child {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 0.625rem;
+  background-color: #f3f0ea;
+  color: #9a7b4f;
+}
+
+.theme-atelier .home-summary-item > div:first-child svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.theme-atelier .home-summary-item .text-xl {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .theme-atelier .home-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem;
+  }
+  .theme-atelier .home-summary-card {
+    padding: 0.875rem;
+  }
+  .theme-atelier .home-summary-items {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+  }
+}
+
+/* Workspace cards & rows */
+.theme-atelier .workspace-home {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.theme-atelier .workspace-home > :not(:last-child) {
+  margin-bottom: 0;
+}
+
+.theme-atelier .workspace-card {
+  background-color: #ffffff;
+  border-color: #e7e4dc;
+  box-shadow: 0 1px 2px rgba(24, 23, 21, 0.03), 0 8px 22px -14px rgba(24, 23, 21, 0.07);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.theme-atelier .workspace-card:hover {
+  border-color: #d6d1c6;
+  box-shadow: 0 2px 4px rgba(24, 23, 21, 0.04), 0 12px 26px -14px rgba(24, 23, 21, 0.10);
+}
+
+.theme-atelier .workspace-log-row {
+  border-radius: 0.875rem;
+  border-color: #e7e4dc;
+  box-shadow: 0 1px 2px rgba(24, 23, 21, 0.025);
+}
+
+.theme-atelier .workspace-settings > * > .rounded-3xl,
+.theme-atelier .workspace-settings > .rounded-3xl {
+  box-shadow: 0 1px 2px rgba(24, 23, 21, 0.03), 0 8px 22px -14px rgba(24, 23, 21, 0.07);
+}
+
+@media (min-width: 1280px) {
+  .theme-atelier .workspace-market-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

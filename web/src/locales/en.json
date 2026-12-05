@@ -223,6 +223,7 @@
         "appearance": "Appearance",
         "system": "System",
         "theme": {
+            "atelier": "Atelier Light",
             "compact": "Compact workspace",
             "white": "White template",
             "label": "Theme",
@@ -3923,5 +3924,21 @@
             "action": "Action"
         },
         "accountCount": "{count} account(s)"
+    },
+    "atelier": {
+        "templateLabel": "Atelier Light",
+        "switchToAtelier": "Atelier Light",
+        "switchToClassic": "Classic Layout",
+        "collapseSidebar": "Collapse sidebar",
+        "expandSidebar": "Expand sidebar",
+        "openMenu": "Open navigation menu",
+        "closeMenu": "Close navigation menu",
+        "more": "More",
+        "groups": {
+            "overview": "Overview",
+            "infrastructure": "Infrastructure",
+            "billing": "Billing & Keys",
+            "operations": "Operations"
+        }
     }
 }

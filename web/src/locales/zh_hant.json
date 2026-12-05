@@ -223,6 +223,7 @@
         "appearance": "外觀",
         "system": "系統",
         "theme": {
+            "atelier": "雅白畫廊",
             "compact": "緊湊工作台",
             "white": "白色範本",
             "label": "主題",
@@ -3923,5 +3924,21 @@
             "action": "操作"
         },
         "accountCount": "{count} 個帳號"
+    },
+    "atelier": {
+        "templateLabel": "雅白畫廊",
+        "switchToAtelier": "雅白畫廊",
+        "switchToClassic": "切回經典版",
+        "collapseSidebar": "收起側欄",
+        "expandSidebar": "展開側欄",
+        "openMenu": "開啟導覽選單",
+        "closeMenu": "關閉導覽選單",
+        "more": "更多",
+        "groups": {
+            "overview": "總覽與探索",
+            "infrastructure": "接入與調度",
+            "billing": "計費與憑證",
+            "operations": "日誌與系統"
+        }
     }
 }

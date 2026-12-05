@@ -11,6 +11,7 @@ import {
 } from '@/api/queries';
 import { userManageListQueryOptions } from '@/api/usermanage';
 import { AppShell } from '@/components/app-shell';
+import { AtelierShell } from '@/components/templates/atelier/AtelierShell';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LoginForm } from '@/components/modules/login';
 import { LandingPage } from '@/components/modules/landing';
@@ -75,7 +76,7 @@ export function AppContainer() {
     const queryClient = useQueryClient();
     const { theme } = useTheme();
     const reduceMotion = useReducedMotion();
-    const usePageScale = !reduceMotion && theme !== 'white' && theme !== 'compact';
+    const usePageScale = !reduceMotion && theme !== 'white' && theme !== 'compact' && theme !== 'atelier';
     // 浏览器标题在登录页也要生效, 所以挂在最外层而不是 AppShell 里。
     useApplySiteTitle();
     const authMode = isAPIKeyAuth ? 'apikey' : 'user'; // authMode 区分两种认证模式各自需要的初始 API。
@@ -153,8 +154,9 @@ export function AppContainer() {
     }
 
     // 普通用户应用
+    const Shell = theme === 'atelier' ? AtelierShell : AppShell;
     return (
-        <AppShell
+        <Shell
             actions={
                 <Suspense fallback={null}>
                     {visibleItem === 'home' && <HomeActions />}
@@ -212,6 +214,6 @@ export function AppContainer() {
                     </AnimatePresence>
                 </InitialLoadingGate>
             </Suspense>
-        </AppShell>
+        </Shell>
     );
 }

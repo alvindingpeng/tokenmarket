@@ -17,18 +17,20 @@
     <title>Switchyard</title>
     <script>
       const theme = localStorage.getItem('theme');
+      const isAtelier = theme === 'atelier';
       const isWhite = theme === 'white' || theme === 'compact';
       const isDark =
         theme === 'dark' ||
-        ((theme !== 'light' && !isWhite) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        ((theme !== 'light' && !isWhite && !isAtelier) && window.matchMedia('(prefers-color-scheme: dark)').matches);
       const root = document.documentElement;
       root.classList.toggle('dark', isDark);
       root.classList.toggle('theme-white', isWhite);
       root.classList.toggle('theme-compact', theme === 'compact');
+      root.classList.toggle('theme-atelier', isAtelier);
       root.style.colorScheme = isDark ? 'dark' : 'light';
       document.querySelector('meta[name="theme-color"]')?.setAttribute(
         'content',
-        isWhite ? '#f7f8fa' : isDark ? '#413a2c' : '#eae9e3',
+        isAtelier ? '#f8f7f4' : isWhite ? '#f7f8fa' : isDark ? '#413a2c' : '#eae9e3',
       );
     </script>
     <style>
@@ -50,6 +52,10 @@
       html.theme-white #initial-loader {
         background: #f7f8fa;
         color: #4269c9;
+      }
+      html.theme-atelier #initial-loader {
+        background: #f8f7f4;
+        color: #1c1b19;
       }
       #initial-loader.octo-hide {
         opacity: 0;

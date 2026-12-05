@@ -42,6 +42,10 @@ export function SettingAppearance() {
                             {t('theme.white')}
                         </SelectItem>
                     <SelectItem value="compact" className="rounded-xl"><PanelsTopLeft className="size-4" />{t('theme.compact')}</SelectItem>
+                        <SelectItem value="atelier" className="rounded-xl">
+                            <PanelsTopLeft className="size-4" />
+                            {t('theme.atelier')}
+                        </SelectItem>
                     </SelectContent>
                 </Select>
             </div>

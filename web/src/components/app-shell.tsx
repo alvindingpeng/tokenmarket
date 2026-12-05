@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslations } from 'use-intl';
 import Logo from '@/components/modules/logo';
 import { LanguageSwitch } from '@/components/language-switch';
+import { TemplateSwitch } from '@/components/template-switch';
 import { NotificationBell } from '@/components/modules/notification/NotificationBell';
 import { SiteBanners } from '@/components/site-banners';
 import { BalanceLowBanner } from '@/components/balance-low-banner';
@@ -169,6 +170,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                     {/* 通知铃铛常驻顶栏: 未读数让用户在不进页面就能发现余额/限流/审核事件。 */}
                     <NotificationBell />
                     <LanguageSwitch />
+                    <TemplateSwitch variant="header" />
                 </div>
             </header>
 
