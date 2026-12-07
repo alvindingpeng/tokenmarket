@@ -175,6 +175,11 @@ function ChannelTable({ model }: { model: MarketModel }) {
                     className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-xs"
                 >
                     <span className="font-mono font-medium text-card-foreground">{listing.channel_code}</span>
+                    {(listing.key_count ?? 0) > 1 && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+                            {t('label.keyPool', { count: listing.key_count! })}
+                        </span>
+                    )}
                     <span className="text-muted-foreground">
                         {t('label.success')}{' '}
                         <MetricValue

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { IconButton } from '@/components/common/IconButton';
 import { modelProbeRequest, useModelProbe } from './probe';
-import { grantKey, type ChannelFormState } from './state';
+import { grantKey, inheritChannelGrantsForNewKey, type ChannelFormState } from './state';
 import { AccountImport } from './AccountImport';
 import { AccountImportBatch } from './AccountImportBatch';
 import { AccountIdentity, AccountStateBadge } from './AccountBadge';
@@ -82,12 +82,14 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
         state.models.filter((m) => (state.grants.get(grantKey(m, keyName)) ?? 0) !== 0).length;
 
     const add = () => {
-        // 名称在渠道内唯一, 递增取一个未占用的默认名。
+        // 名称在渠道内唯一, 递增取一个未占用的默认名；自动继承当前渠道已有模型授权，直接加入轮询池。
         let n = state.keys.length + 1;
         while (state.keys.some((k) => k.name === `key-${n}`)) n += 1;
-        setState({ ...state, keys: [...state.keys, { ...emptyDraft, name: `key-${n}`, enabled: true }] });
-        setDraft({ ...emptyDraft, name: `key-${n}` });
-        setEditing(`key-${n}`);
+        const newName = `key-${n}`;
+        const grants = inheritChannelGrantsForNewKey(state.models, state.keys, state.grants, newName);
+        setState({ ...state, keys: [...state.keys, { ...emptyDraft, name: newName, enabled: true }], grants });
+        setDraft({ ...emptyDraft, name: newName });
+        setEditing(newName);
     };
 
     return (

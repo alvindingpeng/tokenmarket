@@ -52,21 +52,31 @@ func upstreamItemScopes(item model.GroupItem) []ratelimit.Scope {
 	return upstreamRateScopes(item.ChannelID, item.ChannelKeyID, item.ChannelModelID, item.ModelName)
 }
 
-func rotatingKey(channel model.Channel, item model.GroupItem, skipped map[int]bool, allowProbe bool) *model.ChannelKey {
-	keys := op.AvailableRotationKeys(channel, item.ChannelModelID, item.Protocols)
-	keys = slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
-		scope := ratelimit.Scope{Kind: model.RateScopeChannelKey, ID: key.ID, Model: item.ModelName}
-		return skipped[key.ID] || (limiter.Blocked(scope) && !(allowProbe && limiter.ForcedBlocked(scope)))
-	})
-	return op.PickChannelKey(channel.ID, channel.KeyRotationStrategy, keys)
+func rotatingKey(channel model.Channel, item model.GroupItem, requestProtocol model.Protocol, skipped map[int]bool, allowProbe bool) (*model.ChannelKey, model.ChannelGrant) {
+	exact, fallback, grantByKey := op.AvailableRotationKeysByPreference(channel, item.ChannelModelID, requestProtocol)
+	filter := func(keys []model.ChannelKey) []model.ChannelKey {
+		return slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
+			scope := ratelimit.Scope{Kind: model.RateScopeChannelKey, ID: key.ID, Model: item.ModelName}
+			return skipped[key.ID] || (limiter.Blocked(scope) && !(allowProbe && limiter.ForcedBlocked(scope)))
+		})
+	}
+	candidates := filter(exact)
+	if len(candidates) == 0 {
+		candidates = filter(fallback)
+	}
+	picked := op.PickChannelKeyForModel(channel.ID, item.ChannelModelID, channel.KeyRotationStrategy, candidates)
+	if picked == nil {
+		return nil, model.ChannelGrant{}
+	}
+	return picked, grantByKey[picked.ID]
 }
 
 func rotatingKeyBlock(item model.GroupItem, forced bool) (bool, bool) {
 	channel, err := op.ChannelGet(item.ChannelID)
-	if err != nil || (!channel.Dialect.Subscribable() && !channel.RotatesGrantedKeys()) {
+	if err != nil {
 		return false, false
 	}
-	keys := op.AvailableRotationKeys(channel, item.ChannelModelID, item.Protocols)
+	keys := op.AvailableRotationKeys(channel, item.ChannelModelID, 0)
 	if len(keys) == 0 {
 		return true, false
 	}

@@ -392,9 +392,6 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                         <SelectItem value="roundrobin">{t('keyRotationRoundrobin')}</SelectItem>
                                         <SelectItem value="random">{t('keyRotationRandom')}</SelectItem>
                                         <SelectItem value="failover">{t('keyRotationFailover')}</SelectItem>
-                                        {(!state.dialect || state.dialect === 'generic') && (
-                                            <SelectItem value="grant_pool_roundrobin">{t('keyRotationGrantPool')}</SelectItem>
-                                        )}
                                     </SelectContent>
                                 </Select>
                                 <p className="text-xs text-muted-foreground">{t('keyRotationHint')}</p>

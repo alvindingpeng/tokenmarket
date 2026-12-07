@@ -143,26 +143,27 @@ export function FormGrants({ state, setState }: {
         setState({ ...state, models: state.models.filter((m) => m !== modelName), grants });
     };
 
-    // 自定义模型直接授权给当前选中的凭据, 协议位沿用该凭据在其他模型上已有的并集。
-    // 并集来自此前刷新探测出的结果, 即该凭据确实讲得通的协议; 该凭据尚无任何授权时退回 Responses
-    // (讯飞渠道退回 Chat|Spark: API 鉴权优先、原生 WebSocket 兜底, 纯 WebSocket 用法取消 Chat 勾选), 与探测的默认一致。
+    // 自定义模型直接授权给渠道下所有凭据，协议位沿用渠道已有模型并集或方言默认协议。
     const addModel = () => {
         const name = adding.trim();
         if (!name || state.models.includes(name)) return;
         let protocols = 0;
         for (const modelName of state.models) {
-            protocols |= state.grants.get(grantKey(modelName, activeKey)) ?? 0;
+            for (const keyName of keyNames) {
+                protocols |= state.grants.get(grantKey(modelName, keyName)) ?? 0;
+            }
         }
         const grants = new Map(state.grants);
-        // 订阅渠道只能走 Gemini CLI 信封: 它的上游地址只讲 v1internal:generateContent,
-        // 给 OpenAI/Anthropic 协议位会让转发拼出 /v1/chat/completions 并直接 404。
         const fallback =
             state.dialect === 'xunfei'
                 ? Protocol.OpenAIChatCompletion | Protocol.XunfeiSpark
                 : state.dialect === 'subscription'
                     ? Protocol.GeminiCLI
                     : Protocol.OpenAIResponse;
-        if (activeKey) grants.set(grantKey(name, activeKey), protocols || fallback);
+        const resolvedProtocols = protocols || fallback;
+        for (const keyName of keyNames) {
+            grants.set(grantKey(name, keyName), resolvedProtocols);
+        }
         setState({ ...state, models: [...state.models, name], grants });
         setAdding('');
     };

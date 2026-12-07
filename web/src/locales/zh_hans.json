@@ -944,6 +944,8 @@
             "autoQualityRegistryHint": "质量分按“模型 × 任务”登记。模型页新增能力入口，也可调用 /api/v1/model/task-capability 管理。"
         },
         "memberPrice": "读 {input} / 写 {output}（m）",
+        "keyPoolCount": "{count} 把 Key 轮询",
+        "keyPoolPartial": "{available}/{total} Key 可用",
         "modelPrice": "读 {input} / 写 {output} / 缓存读 {cacheRead} / 缓存写 {cacheWrite}（m）",
         "ruleHint": "给单个模型单独设「自动添加条件」：可强制并入、永不并入，或只覆盖价格/倍率/黑白名单中的某几项；没填的项目跟随系统设置里的全局默认。渠道开启自动添加后按模型逐条判定。",
         "rule": {
@@ -1022,7 +1024,8 @@
             "latency": "延迟",
             "noAvailable": "暂无可用渠道",
             "details": "展开渠道明细",
-            "convertedFrom": "原价 {currency} 已折算"
+            "convertedFrom": "原价 {currency} 已折算",
+            "keyPool": "{count} Keys"
         },
         "cost": {
             "title": "本次调用估算",
@@ -1801,7 +1804,7 @@
             "geminiCredentialHint": "该渠道需使用 Antigravity 授权的凭据。旧 Gemini CLI 凭据会 403 (缺少 scope)。",
             "egressWeightHint": "权重只在两条出口的实测得分完全相同时决定先后(大的先上), 不是流量比例。",
             "keyRotation": "凭据轮换策略",
-            "keyRotationHint": "订阅渠道支持轮询、随机和故障切换。普通 API 渠道可显式开启授权 Key 池轮询，同模型、同协议的已授权 Key 可分摊普通文本请求。仅用于额度独立的 Key。",
+            "keyRotationHint": "发布与对外分组按渠道模型配置，内部调用自动对该模型下的可用 Key 池执行轮询（支持轮询、随机、故障切换）并在单 Key 异常时自动切换。",
             "keyRotationGrantPool": "授权 Key 池轮询",
             "keyRotationRoundrobin": "轮询",
             "keyRotationRandom": "随机",

@@ -88,9 +88,12 @@ export function addPreview(groups: Group[], selectedGroupIds: number[], selected
         });
 }
 
-/** groupHasListing 判断某分组里是否已有这条挂牌(按授权主键)。 */
+/** groupHasListing 判断某分组里是否已有这条挂牌(按渠道模型或授权主键)。 */
 function groupHasListing(group: Group, listing: MarketChannelListing): boolean {
-    return group.items.some((item) => item.channel_grant_id === listing.channel_grant_id);
+    return group.items.some((item) =>
+        (item.channel_model_id && listing.channel_model_id && item.channel_model_id === listing.channel_model_id) ||
+        item.channel_grant_id === listing.channel_grant_id
+    );
 }
 
 /** Panel 是加入面板: 选分组(可多选)、选渠道(可多选)、提交前预览、提交后逐条展示结果。 */
@@ -276,6 +279,11 @@ function Panel({ model, addable, ownedGroups }: { model: MarketModel; addable: M
                                             onCheckedChange={() => toggleGrant(listing.channel_grant_id)}
                                         />
                                         <span className="font-mono">{listing.channel_code}</span>
+                                        {(listing.key_count ?? 0) > 1 && (
+                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+                                                {t('label.keyPool', { count: listing.key_count! })}
+                                            </span>
+                                        )}
                                         {/* 已在该分组的渠道逐行标注, 让用户知道为什么"选了却不会新增"。 */}
                                         {selectedGroupIds.some((groupId) => {
                                             const group = ownedGroups.find((item) => item.id === groupId);

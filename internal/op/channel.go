@@ -590,8 +590,10 @@ func normalizeChannelDetail(ctx context.Context, detail *model.ChannelDetail) er
 
 // syncChannelChildren 按提交的完整配置整体替换渠道下的凭据, 模型与授权。
 // 凭据与模型必须先落库: 授权引用两者的主键, 新增的两者在同一事务内才拿得到。
+// 待删除的凭据延后到授权重绑定与删除完成后再删库, 免得 ON DELETE CASCADE 在重绑前级联删掉 group_items。
 func syncChannelChildren(tx *gorm.DB, channelID int, detail *model.ChannelDetail) error {
-	if err := syncChannelKeys(tx, channelID, detail.Keys); err != nil {
+	deletedKeyIDs, err := syncChannelKeysUpsert(tx, channelID, detail.Keys)
+	if err != nil {
 		return err
 	}
 	if err := syncChannelModels(tx, channelID, detail.Models); err != nil {
@@ -600,7 +602,15 @@ func syncChannelChildren(tx *gorm.DB, channelID int, detail *model.ChannelDetail
 	if err := syncChannelEgresses(tx, channelID, detail.Egresses); err != nil {
 		return err
 	}
-	return syncChannelGrants(tx, channelID, detail.Grants)
+	if err := syncChannelGrants(tx, channelID, detail.Grants, deletedKeyIDs); err != nil {
+		return err
+	}
+	if len(deletedKeyIDs) > 0 {
+		if err := tx.Delete(&model.ChannelKey{}, deletedKeyIDs).Error; err != nil {
+			return fmt.Errorf("failed to delete channel keys: %w", err)
+		}
+	}
+	return nil
 }
 
 // syncChannelEgresses 按名称增量同步渠道的出口池: 同名更新, 新名插入, 未提交的删除。
@@ -770,36 +780,42 @@ func channelGrantGet(id int, allowPool bool) (model.ChannelGrant, error) {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d not found", grant.ChannelKeyID)
 	}
 	channel, _ := channelCache.Get(channelModel.ChannelID)
-	if !channelKey.Enabled && !(allowPool && (channel.Dialect.Subscribable() || channel.RotatesGrantedKeys())) {
+	if !channelKey.Enabled && !allowPool {
 		return model.ChannelGrant{}, fmt.Errorf("channel key %d is disabled", channelKey.ID)
 	}
+	_ = channel
 	grant.ChannelModel = &channelModel
 	grant.ChannelKey = &channelKey
 	return grant, nil
 }
 
 // ChannelGrantCandidates 返回授权候选及其展示字段, 供分组页选取成员。
+// 按渠道模型去重合并: 同一渠道同一模型无论绑定几把 Key 只出一条候选, 由池内所有可用 Key 自动轮询承接。
 // 供给侧隔离: 候选一律只含「已发布渠道 + 已上架模型」, 对所有角色一视同仁(含渠道归属者与管理员),
-// 未上架模型只在归属者的渠道管理页存在; 渠道名以发布唯一编码展示, 凭据名除归属者外脱敏为空。
-// 可用性与 GroupList 补齐成员时同一口径: 渠道与凭据均启用即可用, 由此候选与已选成员不会各判一套。
+// 未上架模型只在归属者的渠道管理页存在; 渠道名以发布唯一编码展示, 多 Key 或非归属者视角凭据名为空。
 func ChannelGrantCandidates(scope model.Scope) []model.ChannelGrantCandidate {
-	candidates := make([]model.ChannelGrantCandidate, 0, channelGrantCache.Len())
+	candidates := make([]model.ChannelGrantCandidate, 0, channelModelCache.Len())
+	seenModel := make(map[int]bool, channelModelCache.Len())
 	for _, grant := range channelGrantCache.GetAll() {
-		parts, ok := grantPartsOf(grant)
+		if seenModel[grant.ChannelModelID] {
+			continue
+		}
+		pool, ok := channelModelPoolOf(grant.ChannelModelID)
 		if !ok {
 			continue
 		}
 		// 供给侧隔离: 未发布渠道或未上架模型不出候选, 归属者与管理员也不例外。
 		// 过审闸口(P1): 进对外候选即被分组选走的新暴露, 额外要求 approved;
 		// draft/pending/rejected/stale 都不新增暴露, 已在分组里的存量成员不受影响。
-		if !parts.Channel.Shared || parts.Channel.ReviewStatus != model.ChannelReviewApproved || !parts.ChannelModel.Listed {
+		if !pool.Channel.Shared || pool.Channel.ReviewStatus != model.ChannelReviewApproved || !pool.ChannelModel.Listed {
 			continue
 		}
-		// 价格折算、可用性判定、展示名与脱敏统一走 grantCandidateOf(见 grant_view.go):
+		seenModel[grant.ChannelModelID] = true
+		// 价格折算、可用性判定、展示名与脱敏统一走 poolCandidateOf(见 grant_view.go):
 		// 分组页看到的价格与选路/预扣是同一个数, 不会出现"候选显示便宜、选中后按原币扣"。
-		candidates = append(candidates, grantCandidateOf(grant, parts, scope))
+		candidates = append(candidates, poolCandidateOf(pool, scope))
 	}
-	// 按渠道, 模型, 凭据三级定序: 分组页按这三级组织候选且不提供排序开关, 顺序须由此处定稿。
+	// 按渠道, 模型两级定序: 分组页按渠道 -> 模型组织候选且不提供排序开关, 顺序须由此处定稿。
 	sort.Slice(candidates, func(i, j int) bool {
 		if candidates[i].ChannelID != candidates[j].ChannelID {
 			return candidates[i].ChannelID < candidates[j].ChannelID
@@ -807,7 +823,7 @@ func ChannelGrantCandidates(scope model.Scope) []model.ChannelGrantCandidate {
 		if candidates[i].ModelName != candidates[j].ModelName {
 			return candidates[i].ModelName < candidates[j].ModelName
 		}
-		return candidates[i].KeyName < candidates[j].KeyName
+		return candidates[i].ID < candidates[j].ID
 	})
 	return candidates
 }
@@ -1375,12 +1391,11 @@ func channelGrantIDs(channelID int) []int {
 	return grantIDs
 }
 
-// syncChannelKeys 按提交的凭据集合新增, 更新与删除渠道凭据。
-// 凭据在渠道内按名称唯一, 名称作为匹配依据; 删除凭据会级联删除其渠道授权。
-func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyConfig) error {
+// syncChannelKeysUpsert 按提交的凭据集合新增与更新渠道凭据, 并返回待删除凭据 ID 列表(延后到授权重绑定后删除)。
+func syncChannelKeysUpsert(tx *gorm.DB, channelID int, requested []model.ChannelKeyConfig) ([]int, error) {
 	var existing []model.ChannelKey
 	if err := tx.Where("channel_id = ?", channelID).Find(&existing).Error; err != nil {
-		return fmt.Errorf("failed to load channel keys: %w", err)
+		return nil, fmt.Errorf("failed to load channel keys: %w", err)
 	}
 	existingByName := make(map[string]model.ChannelKey, len(existing))
 	for _, channelKey := range existing {
@@ -1405,7 +1420,7 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 					ChannelKeyConfig: model.ChannelKeyConfig{Name: current.Name}}
 				if err := tx.Model(&identity).Where("id = ?", current.ID).
 					Updates(map[string]any{"key": key, "app_id": requestedKey.AppID, "api_secret": apiSecret, "domain": requestedKey.Domain, "enabled": requestedKey.Enabled}).Error; err != nil {
-					return fmt.Errorf("failed to update channel key: %w", err)
+					return nil, fmt.Errorf("failed to update channel key: %w", err)
 				}
 			}
 			delete(existingByName, requestedKey.Name)
@@ -1413,12 +1428,21 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 		}
 		newKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: requestedKey}
 		if err := tx.Create(&newKey).Error; err != nil {
-			return fmt.Errorf("failed to create channel key: %w", err)
+			return nil, fmt.Errorf("failed to create channel key: %w", err)
 		}
 	}
 	deletedKeyIDs := make([]int, 0, len(existingByName))
 	for _, channelKey := range existingByName {
 		deletedKeyIDs = append(deletedKeyIDs, channelKey.ID)
+	}
+	return deletedKeyIDs, nil
+}
+
+// syncChannelKeys keeps backward-compatible standalone key sync for isolated callers/tests.
+func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyConfig) error {
+	deletedKeyIDs, err := syncChannelKeysUpsert(tx, channelID, requested)
+	if err != nil {
+		return err
 	}
 	if len(deletedKeyIDs) == 0 {
 		return nil
@@ -1471,7 +1495,9 @@ func syncChannelModels(tx *gorm.DB, channelID int, requested []string) error {
 // syncChannelGrants 按提交的授权集合新增, 更新与删除渠道授权。
 // 授权以 (模型, 凭据) 组合唯一, 该组合作为匹配依据; 提交方按名称引用, 名称在此解析为本渠道的主键。
 // 凭据与模型已在本事务内先行同步, 故新增的两者在此都能查到, 一次提交即可完成建模型与授权。
-func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGrantConfig) error {
+// 当某条旧授权被删除(包含其关联凭据被删除), 若同一 channel_model_id 下仍有存活授权,
+// 则把引用该旧授权的 group_items 与 relay_config 重绑定到存活授权, 不破坏用户分组配置。
+func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGrantConfig, deletedKeyIDs []int) error {
 	var channelModels []model.ChannelModel
 	if err := tx.Where("channel_id = ?", channelID).Find(&channelModels).Error; err != nil {
 		return fmt.Errorf("failed to load channel models: %w", err)
@@ -1482,18 +1508,25 @@ func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGran
 		modelIDByName[channelModel.Name] = channelModel.ID
 		modelIDList = append(modelIDList, channelModel.ID)
 	}
+	deletedKeySet := make(map[int]bool, len(deletedKeyIDs))
+	for _, keyID := range deletedKeyIDs {
+		deletedKeySet[keyID] = true
+	}
 	var channelKeys []model.ChannelKey
 	if err := tx.Where("channel_id = ?", channelID).Find(&channelKeys).Error; err != nil {
 		return fmt.Errorf("failed to load channel keys: %w", err)
 	}
 	keyIDByName := make(map[string]int, len(channelKeys))
 	for _, channelKey := range channelKeys {
+		if deletedKeySet[channelKey.ID] {
+			continue
+		}
 		keyIDByName[channelKey.Name] = channelKey.ID
 	}
 
 	var existing []model.ChannelGrant
 	if len(modelIDList) > 0 {
-		if err := tx.Where("channel_model_id IN ?", modelIDList).Find(&existing).Error; err != nil {
+		if err := tx.Where("channel_model_id IN ?", modelIDList).Order("id ASC").Find(&existing).Error; err != nil {
 			return fmt.Errorf("failed to load channel grants: %w", err)
 		}
 	}
@@ -1504,6 +1537,13 @@ func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGran
 	existingByKey := make(map[grantKey]model.ChannelGrant, len(existing))
 	for _, grant := range existing {
 		existingByKey[grantKey{grant.ChannelModelID, grant.ChannelKeyID}] = grant
+	}
+
+	survivingByModelID := make(map[int]int, len(channelModels))
+	recordSurviving := func(modelID, grantID int) {
+		if cur, ok := survivingByModelID[modelID]; !ok || grantID < cur {
+			survivingByModelID[modelID] = grantID
+		}
 	}
 
 	for _, requestedGrant := range requested {
@@ -1526,6 +1566,7 @@ func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGran
 					return fmt.Errorf("failed to update channel grant: %w", err)
 				}
 			}
+			recordSurviving(modelID, current.ID)
 			delete(existingByKey, key)
 			continue
 		}
@@ -1537,14 +1578,18 @@ func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGran
 		if err := tx.Create(&newGrant).Error; err != nil {
 			return fmt.Errorf("failed to create channel grant: %w", err)
 		}
+		recordSurviving(modelID, newGrant.ID)
 	}
 
-	deletedGrantIDs := make([]int, 0, len(existingByKey))
-	for _, grant := range existingByKey {
-		deletedGrantIDs = append(deletedGrantIDs, grant.ID)
-	}
-	if len(deletedGrantIDs) > 0 {
-		if err := clearActiveItems(tx, deletedGrantIDs); err != nil {
+	if len(existingByKey) > 0 {
+		deletedGrants := make([]model.ChannelGrant, 0, len(existingByKey))
+		deletedGrantIDs := make([]int, 0, len(existingByKey))
+		for _, grant := range existingByKey {
+			deletedGrants = append(deletedGrants, grant)
+			deletedGrantIDs = append(deletedGrantIDs, grant.ID)
+		}
+		sort.Slice(deletedGrants, func(i, j int) bool { return deletedGrants[i].ID < deletedGrants[j].ID })
+		if err := rebindOrClearDeletedGrants(tx, deletedGrants, survivingByModelID); err != nil {
 			return err
 		}
 		if err := tx.Delete(&model.ChannelGrant{}, deletedGrantIDs).Error; err != nil {
@@ -1555,6 +1600,122 @@ func syncChannelGrants(tx *gorm.DB, channelID int, requested []model.ChannelGran
 	// 形态跟着协议位走而非独立编辑, 保证"授权决定能力, 形态描述能力"不会被改成互相矛盾。
 	if err := syncChannelModelKinds(tx, channelID); err != nil {
 		return err
+	}
+	return nil
+}
+
+// rebindOrClearDeletedGrants preserves group membership when a deleted grant has a surviving
+// sibling grant under the same channel_model_id, and clears active_item_id for true orphans.
+func rebindOrClearDeletedGrants(tx *gorm.DB, deletedGrants []model.ChannelGrant, survivingByModelID map[int]int) error {
+	var orphanGrantIDs []int
+	remap := make(map[int]int)
+	for _, oldGrant := range deletedGrants {
+		if newID := survivingByModelID[oldGrant.ChannelModelID]; newID != 0 {
+			remap[oldGrant.ID] = newID
+		} else {
+			orphanGrantIDs = append(orphanGrantIDs, oldGrant.ID)
+		}
+	}
+	if len(orphanGrantIDs) > 0 {
+		if err := clearActiveItems(tx, orphanGrantIDs); err != nil {
+			return err
+		}
+	}
+	if len(remap) == 0 {
+		return nil
+	}
+	oldIDs := make([]int, 0, len(remap))
+	newIDs := make([]int, 0, len(remap))
+	for oldID, newID := range remap {
+		oldIDs = append(oldIDs, oldID)
+		newIDs = append(newIDs, newID)
+	}
+	var affectedItems []model.GroupItem
+	if err := tx.Where("channel_grant_id IN ?", oldIDs).Order("id ASC").Find(&affectedItems).Error; err != nil {
+		return fmt.Errorf("failed to load group items for grant rebind: %w", err)
+	}
+	var existingTargets []model.GroupItem
+	if err := tx.Where("channel_grant_id IN ?", newIDs).Order("id ASC").Find(&existingTargets).Error; err != nil {
+		return fmt.Errorf("failed to load target group items for grant rebind: %w", err)
+	}
+	type groupGrantKey struct {
+		groupID int
+		grantID int
+	}
+	targetItemByGroupGrant := make(map[groupGrantKey]model.GroupItem, len(existingTargets))
+	for _, target := range existingTargets {
+		key := groupGrantKey{target.GroupID, target.ChannelGrantID}
+		if _, exists := targetItemByGroupGrant[key]; !exists {
+			targetItemByGroupGrant[key] = target
+		}
+	}
+	affectedGroupSet := make(map[int]bool, len(affectedItems))
+	itemIDRemap := make(map[int]int)
+	for _, item := range affectedItems {
+		affectedGroupSet[item.GroupID] = true
+		newGrantID := remap[item.ChannelGrantID]
+		key := groupGrantKey{item.GroupID, newGrantID}
+		if keeper, exists := targetItemByGroupGrant[key]; exists {
+			if err := tx.Model(&model.Group{}).
+				Where("id = ? AND active_item_id = ?", item.GroupID, item.ID).
+				Update("active_item_id", keeper.ID).Error; err != nil {
+				return fmt.Errorf("failed to repoint active item: %w", err)
+			}
+			itemIDRemap[item.ID] = keeper.ID
+			if err := tx.Delete(&model.GroupItem{}, item.ID).Error; err != nil {
+				return fmt.Errorf("failed to delete duplicate group item during rebind: %w", err)
+			}
+			continue
+		}
+		if err := tx.Model(&model.GroupItem{}).
+			Where("id = ?", item.ID).
+			Update("channel_grant_id", newGrantID).Error; err != nil {
+			return fmt.Errorf("failed to rebind group item: %w", err)
+		}
+		item.ChannelGrantID = newGrantID
+		targetItemByGroupGrant[key] = item
+	}
+	if len(affectedGroupSet) == 0 {
+		return nil
+	}
+	affectedGroupIDs := make([]int, 0, len(affectedGroupSet))
+	for groupID := range affectedGroupSet {
+		affectedGroupIDs = append(affectedGroupIDs, groupID)
+	}
+	var groups []model.Group
+	if err := tx.Where("id IN ?", affectedGroupIDs).Find(&groups).Error; err != nil {
+		return fmt.Errorf("failed to load groups for grant config rebind: %w", err)
+	}
+	for _, group := range groups {
+		changed := false
+		cfg := group.RelayConfig
+		if newGrantID, ok := remap[cfg.StandbyGrantID]; ok && newGrantID != 0 {
+			cfg.StandbyGrantID = newGrantID
+			changed = true
+		}
+		if newItemID, ok := itemIDRemap[cfg.CanaryItemID]; ok && newItemID != 0 {
+			cfg.CanaryItemID = newItemID
+			changed = true
+		}
+		if len(cfg.AutoContextOverrides) > 0 {
+			for oldGrantID, newGrantID := range remap {
+				oldKey := strconv.Itoa(oldGrantID)
+				if limit, ok := cfg.AutoContextOverrides[oldKey]; ok {
+					delete(cfg.AutoContextOverrides, oldKey)
+					newKey := strconv.Itoa(newGrantID)
+					if _, hasNew := cfg.AutoContextOverrides[newKey]; !hasNew {
+						cfg.AutoContextOverrides[newKey] = limit
+					}
+					changed = true
+				}
+			}
+		}
+		if changed {
+			if err := tx.Model(&model.Group{}).Where("id = ?", group.ID).
+				Select("relay_config").Updates(&model.Group{ID: group.ID, RelayConfig: cfg}).Error; err != nil {
+				return fmt.Errorf("failed to update group relay_config after grant rebind: %w", err)
+			}
+		}
 	}
 	return nil
 }
@@ -1700,6 +1861,10 @@ func SelectChannelKey(channelID int, strategy string) (*model.ChannelKey, error)
 }
 
 func PickChannelKey(channelID int, strategy string, keys []model.ChannelKey) *model.ChannelKey {
+	return PickChannelKeyForModel(channelID, 0, strategy, keys)
+}
+
+func PickChannelKeyForModel(channelID, modelID int, strategy string, keys []model.ChannelKey) *model.ChannelKey {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -1713,12 +1878,11 @@ func PickChannelKey(channelID int, strategy string, keys []model.ChannelKey) *mo
 		idx := mathrand.Intn(len(keys))
 		return &keys[idx]
 
-	case "roundrobin":
+	case "roundrobin", model.KeyRotationGrantPool:
 		fallthrough
 	default:
-		// 轮询(默认): 使用全局计数器对 keys 数量取模
-		// 为避免跨实例状态同步，使用简单的本地计数器
-		val, _ := keyRotationCounters.LoadOrStore(channelID, new(uint64))
+		// 轮询(默认): 按 (channelID, modelID) 维护独立计数器, 避免不同模型共用同一模数序列互相干扰
+		val, _ := keyRotationCounters.LoadOrStore(keyRotationCounterKey{channelID: channelID, modelID: modelID}, new(uint64))
 		counter := val.(*uint64)
 		idx := int((atomic.AddUint64(counter, 1) - 1) % uint64(len(keys)))
 		return &keys[idx]
@@ -1843,8 +2007,13 @@ func ResetChannelKeyErrors(channelKeyID int, startedAt ...time.Time) {
 	})
 }
 
-// keyRotationCounters 为每个 channel 维护轮询计数器
-var keyRotationCounters sync.Map // map[int]*uint64
+type keyRotationCounterKey struct {
+	channelID int
+	modelID   int
+}
+
+// keyRotationCounters 为每个 (channelID, modelID) 维护轮询计数器
+var keyRotationCounters sync.Map // map[keyRotationCounterKey]*uint64
 
 // 熔断参数读取: 全部走系统设置, 缺键、非法或越界时回退到下面的默认值,
 // 使老库(没有这些键)与手工改库都保持既有行为, 转发路径不会因配置缺失而中断。

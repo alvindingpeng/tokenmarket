@@ -82,6 +82,44 @@ export function grantKey(modelName: string, keyName: string) {
     return `${modelName}\0${keyName}`;
 }
 
+/**
+ * normalizeKeyRotationStrategy 将历史 legacy 值 grant_pool_roundrobin 归一为 roundrobin，
+ * 使所有通道在界面上统一呈现三种轮询策略（默认即对各型号下多 Key 自动轮询）。
+ */
+export function normalizeKeyRotationStrategy(strategy?: KeyRotationStrategy): KeyRotationStrategy {
+    if (strategy === 'random' || strategy === 'failover') {
+        return strategy;
+    }
+    return 'roundrobin';
+}
+
+/**
+ * inheritChannelGrantsForNewKey 为新添加的 Key 自动继承当前渠道已有模型的协议授权（按已有 Key 协议位并集），
+ * 新增 Key 后无需手动逐个模型重新勾选授权即可直接加入渠道内部轮询池。
+ */
+export function inheritChannelGrantsForNewKey(
+    models: string[],
+    existingKeys: { name: string }[],
+    existingGrants: Map<string, number>,
+    newKeyName: string,
+): Map<string, number> {
+    const grants = new Map(existingGrants);
+    if (!newKeyName || models.length === 0 || existingKeys.length === 0) {
+        return grants;
+    }
+    for (const modelName of models) {
+        let union = 0;
+        for (const k of existingKeys) {
+            if (k.name === newKeyName) continue;
+            union |= grants.get(grantKey(modelName, k.name)) ?? 0;
+        }
+        if (union !== 0 && !grants.has(grantKey(modelName, newKeyName))) {
+            grants.set(grantKey(modelName, newKeyName), union);
+        }
+    }
+    return grants;
+}
+
 export const emptyFormState: ChannelFormState = {
     name: '',
     dialect: 'generic',
@@ -147,8 +185,8 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         match_regex: channel.match_regex,
         model_auto_add: channel.model_auto_add,
         markup_ratio: channel.markup_ratio !== undefined && channel.markup_ratio >= 0 ? String(channel.markup_ratio) : '',
-        // 读侧缺省时回落到列默认值, 与后端 migration 018 的 NOT NULL DEFAULT 'roundrobin' 一致。
-        key_rotation_strategy: channel.key_rotation_strategy ?? 'roundrobin',
+        // 读侧缺省时回落到 roundrobin，兼容历史 grant_pool_roundrobin 亦归一为 roundrobin。
+        key_rotation_strategy: normalizeKeyRotationStrategy(channel.key_rotation_strategy),
     };
 }
 

@@ -2,12 +2,14 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
@@ -149,5 +151,68 @@ func TestForwardAudioTranscriptionMultipart(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "hello world") {
 		t.Fatalf("unexpected response body: %s", w.Body.String())
+	}
+}
+
+func TestForwardEmbeddingRotatesKeysAndFailsOver(t *testing.T) {
+	var mu sync.Mutex
+	var auths []string
+	failFirst := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth := r.Header.Get("Authorization")
+		auths = append(auths, auth)
+		shouldFail := failFirst
+		failFirst = false
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if shouldFail {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"rate limited"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.5]}],"usage":{"prompt_tokens":4,"total_tokens":4}}`))
+	}))
+	defer srv.Close()
+
+	env := newRelayGroupDialect(t, srv.URL, model.ProtocolOpenAIEmbedding, model.MediaKindText, 1,
+		model.DefaultGroupRelayConfigForMode(model.GroupModeFailover), model.DialectGeneric, []model.ChannelKeyConfig{
+			{Name: "k1", Key: "emb-1", Enabled: true, Priority: 1},
+			{Name: "k2", Key: "emb-2", Enabled: true, Priority: 2},
+		})
+	scope := model.Scope{ID: env.userID, Role: model.RoleAdmin}
+	group, err := op.GroupGetByName(env.group, env.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := op.ChannelDetailGet(group.Items[0].ChannelID, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail.Grants = append(detail.Grants, model.ChannelGrantConfig{
+		ModelName: group.Items[0].ModelName, KeyName: "k2", Protocols: model.ProtocolOpenAIEmbedding,
+	})
+	if _, err := op.ChannelUpdate(&detail, scope, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodPost, "/v1/embeddings", strings.NewReader(`{"model":"`+env.group+`","input":"hi"}`))
+	req.Header.Set("Content-Type", "application/json")
+	c.Request = req
+	c.Set("api_key_user_id", int(env.userID))
+	c.Set("api_key_id", 0)
+
+	ForwardEmbedding()(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 after embedding key failover, got %d body=%s", w.Code, w.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(auths) != 2 || auths[0] == auths[1] {
+		t.Fatalf("expected embedding failover across two distinct keys, got %v", auths)
 	}
 }

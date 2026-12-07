@@ -19,11 +19,14 @@ import { MemberStatus } from './MemberStatus';
 export interface SelectedMember {
     id: string;
     channel_grant_id: number;
+    channel_model_id?: number;
     name: string;
     enabled: boolean;
     channel_id: number;
     channel_name: string;
     key_name: string;
+    key_count?: number;
+    available_key_count?: number;
     protocols: number;
     context_length?: number;
     max_output?: number;
@@ -147,7 +150,15 @@ function MemberItem({
                         </TooltipContent>
                     </Tooltip>
                     <span className="text-[10px] text-muted-foreground truncate leading-tight">
-                        {member.key_name ? `${member.channel_name} · ${member.key_name}` : member.channel_name}
+                        {(member.key_count ?? 0) > 1
+                            ? `${member.channel_name} · ${
+                                member.available_key_count !== undefined && member.available_key_count < member.key_count!
+                                    ? t('keyPoolPartial', { available: member.available_key_count, total: member.key_count! })
+                                    : t('keyPoolCount', { count: member.key_count! })
+                            }`
+                            : member.key_name
+                                ? `${member.channel_name} · ${member.key_name}`
+                                : member.channel_name}
                     </span>
                     {member.user_price && (
                         <span className="text-[10px] text-muted-foreground truncate leading-tight">

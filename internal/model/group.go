@@ -368,13 +368,15 @@ type GroupItem struct {
 	ChannelGrant   *ChannelGrant `json:"-" gorm:"foreignKey:ChannelGrantID;references:ID;constraint:OnDelete:CASCADE"` // 仅用于声明级联外键, 授权被删除时成员随之删除; 读取时不填充, 展示所需字段见下方。
 	Priority       int           `json:"priority" gorm:"not null"`                                                     // Priority 决定界面展示和故障转移模式下的成员切换顺序。
 
-	ChannelID      int        `json:"channel_id" gorm:"-"`               // 授权所属渠道 ID。
-	ChannelKeyID   int        `json:"channel_key_id" gorm:"-"`           // 授权引用的凭据 ID, 供上游限流定位。
-	ChannelModelID int        `json:"channel_model_id" gorm:"-"`         // 授权引用的渠道模型 ID, 供上游限流定位。
-	ChannelName    string     `json:"channel_name" gorm:"-"`             // 展示名: 已发布渠道一律显示发布唯一编码, 未发布渠道显示真名。
-	ModelName      string     `json:"model_name" gorm:"-"`               // 授权引用的上游模型名称。
-	KeyName        string     `json:"key_name" gorm:"-"`                 // 授权引用的凭据名称; 非归属者视角为空(脱敏)。
-	Protocols      Protocol   `json:"protocols" gorm:"-"`                // 授权支持的协议位掩码。
+	ChannelID         int        `json:"channel_id" gorm:"-"`                    // 授权所属渠道 ID。
+	ChannelKeyID      int        `json:"channel_key_id" gorm:"-"`                // 授权引用的凭据 ID, 供上游限流定位。
+	ChannelModelID    int        `json:"channel_model_id" gorm:"-"`              // 授权引用的渠道模型 ID, 供上游限流定位。
+	ChannelName       string     `json:"channel_name" gorm:"-"`                  // 展示名: 已发布渠道一律显示发布唯一编码, 未发布渠道显示真名。
+	ModelName         string     `json:"model_name" gorm:"-"`                    // 授权引用的上游模型名称。
+	KeyName           string     `json:"key_name" gorm:"-"`                      // 授权引用的凭据名称; 多 Key 池或非归属者视角为空(脱敏)。
+	KeyCount          int        `json:"key_count,omitempty" gorm:"-"`           // 渠道模型池内 Key 总数。
+	AvailableKeyCount int        `json:"available_key_count,omitempty" gorm:"-"` // 当前可用的 Key 数量。
+	Protocols         Protocol   `json:"protocols" gorm:"-"`                     // 授权支持的协议位掩码。
 	Available      bool       `json:"available" gorm:"-"`                // 渠道与凭据均启用且模型, 凭据均存在时为真; 为假表示该成员当前无法转发, 但仍需列出以便移除。
 	SupplyPrice    LLMPrice   `json:"supply_price" gorm:"-"`             // 供货价(四类)。
 	UserPrice      LLMPrice   `json:"user_price" gorm:"-"`               // 用户价(上浮后)。

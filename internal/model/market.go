@@ -13,10 +13,12 @@ package model
 // 字段集刻意是 ChannelGrantCandidate 的子集: 不含上游渠道真名、凭据名、渠道归属用户,
 // 因此广场比分组页的候选列表暴露面更小而不是更大。
 type MarketChannel struct {
-	ChannelGrantID int        `json:"channel_grant_id"`         // 加入分组时提交的就是它。
-	ChannelModelID int        `json:"channel_model_id"`         // 供处理器合并 relay 指标; 不是展示字段。
-	ChannelCode    string     `json:"channel_code"`             // 渠道发布编码, 形如 "#1001"。
-	Available      bool       `json:"available"`                // 当前能否转发(含牌价可用与三侧均未熔断)。
+	ChannelGrantID    int        `json:"channel_grant_id"`              // 加入分组时提交的就是它。
+	ChannelModelID    int        `json:"channel_model_id"`              // 供处理器合并 relay 指标; 不是展示字段。
+	ChannelCode       string     `json:"channel_code"`                  // 渠道发布编码, 形如 "#1001"。
+	KeyCount          int        `json:"key_count,omitempty"`           // 渠道模型池内 Key 总数。
+	AvailableKeyCount int        `json:"available_key_count,omitempty"` // 当前可用的 Key 数量。
+	Available         bool       `json:"available"`                     // 当前能否转发(含牌价可用与三侧均未熔断)。
 	StatusReason   string     `json:"status_reason,omitempty"`  // 不可用/需提示的原因: disabled|key_disabled|breaker|fx_missing|unpriced。
 	UserPrice      LLMPrice   `json:"user_price"`               // 用户价(已折算为上浮后的账面币种), 与选路/计费同口径。
 	UserMedia      MediaPrice `json:"user_media,omitempty"`     // 媒体用户价; 文本模型为零值。

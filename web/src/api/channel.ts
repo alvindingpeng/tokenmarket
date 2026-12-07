@@ -79,11 +79,14 @@ export type ChannelGrant = {
 // 分组页由此不必拉整份渠道列表：那里带着统计、路径、代理与凭据明文，与选取成员无关。
 // available 与分组成员同一口径，均由后端定稿，前后端不会各判一套。
 export type ChannelGrantCandidate = {
-    id: number; // 授权主键，分组成员按它引用。
+    id: number; // 代表授权主键，分组成员按它引用。
     channel_id: number;
+    channel_model_id?: number; // 渠道模型主键，同一渠道同一模型只出一条候选。
     channel_name: string; // 非自有渠道此值为发布方的唯一编码，不暴露真实渠道名。
     model_name: string;
-    key_name: string; // 非自有渠道此值为空，不暴露上游凭据名。
+    key_name: string; // 多 Key 池或非自有渠道此值为空，不暴露上游凭据名。
+    key_count?: number; // 渠道模型池内 Key 总数。
+    available_key_count?: number; // 当前可用的 Key 数量。
     protocols: number; // Protocol 位掩码。
     context_length?: number; // 已同步的渠道模型上下文窗口（token）。
     max_output?: number; // models.dev 参考的最大输出（token）。

@@ -198,142 +198,189 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 		lastStatus := http.StatusBadGateway
 		for _, item := range candidates {
 			grant, gErr := op.ChannelGrantForRouting(item.ChannelGrantID)
-			if gErr != nil || grant.ChannelKey == nil || grant.ChannelModel == nil {
+			if gErr != nil || grant.ChannelModel == nil {
 				continue
 			}
 			channel, cErr := op.ChannelGet(grant.ChannelModel.ChannelID)
 			if cErr != nil || !channel.Enabled {
 				continue
 			}
-			channelKey := grant.ChannelKey
-			if !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())) {
-				continue
-			}
 
-			reqClone := &httpclient.Request{
-				Method:  http.MethodPost,
-				URL:     joinUpstreamPath(channel.BaseURL, kind.channelPath(channel)),
-				Headers: raw.Headers.Clone(),
-				Body:    slices.Clone(raw.Body),
-			}
-			if isMultipart {
-				if mErr := rewriteMultipartModel(reqClone, grant.ChannelModel.Name); mErr != nil {
-					lastErr = mErr
+			skippedKeys := make(map[int]bool)
+			for {
+				channelKey, _ := rotatingKey(channel, item, wantProtocol, skippedKeys, false)
+				if channelKey == nil {
+					break
+				}
+				skippedKeys[channelKey.ID] = true
+
+				upstreamScopes := upstreamRateScopes(channel.ID, channelKey.ID, grant.ChannelModel.ID, grant.ChannelModel.Name)
+				decision := limiter.Reserve(upstreamScopes, estIn, 1)
+				if !decision.Allowed {
+					recordScopeUsage(upstreamScopes, 0, 0, 0, 1)
+					if decision.BlockedScope.Kind == model.RateScopeChannelKey {
+						continue
+					}
+					break
+				}
+				upstreamRes := decision.Reservation
+
+				reqClone := &httpclient.Request{
+					Method:  http.MethodPost,
+					URL:     joinUpstreamPath(channel.BaseURL, kind.channelPath(channel)),
+					Headers: raw.Headers.Clone(),
+					Body:    slices.Clone(raw.Body),
+				}
+				if isMultipart {
+					if mErr := rewriteMultipartModel(reqClone, grant.ChannelModel.Name); mErr != nil {
+						upstreamRes.Settle(0, 0, true)
+						lastErr = mErr
+						break
+					}
+				} else {
+					updated, sErr := sjson.SetBytes(reqClone.Body, "model", grant.ChannelModel.Name)
+					if sErr != nil {
+						upstreamRes.Settle(0, 0, true)
+						lastErr = sErr
+						break
+					}
+					reqClone.Body = updated
+				}
+				reqClone.Headers.Set("Authorization", "Bearer "+channelKeyTokenOf(*channelKey))
+				if err := applyChannelConfig(channel, reqClone); err != nil {
+					upstreamRes.Settle(0, 0, true)
+					lastErr = err
+					break
+				}
+
+				egress, _, egressErr := pickEgress(channel, request.ClientCountry)
+				if egressErr != nil {
+					upstreamRes.Settle(0, 0, true)
+					lastErr = egressErr
+					break
+				}
+				httpClient, clErr := resolveUpstreamClient(channel, egress)
+				if clErr != nil {
+					upstreamRes.Settle(0, 0, true)
+					lastErr = clErr
+					break
+				}
+
+				roundCtx, cancelRoundCause := context.WithCancelCause(ctx)
+				roundTiming := &rhttp.ConnTiming{}
+				roundCtx = rhttp.WithTiming(roundCtx, roundTiming)
+				cancelRound := func() { cancelRoundCause(context.Canceled) }
+				request.startRound(cancelRound, channel.Name+" · "+channelKey.Name, grant.ChannelModel.Name, wantProtocol,
+					channel.ID, channel.UserID, channel.ShareCode, grant.ChannelModel.SupplyPrice, grant.ChannelModel.PriceCurrency, item.ID)
+				request.setTargetKeyID(channelKey.ID)
+
+				roundStarted := time.Now()
+				stdReq, bErr := httpclient.BuildHttpRequest(roundCtx, reqClone)
+				if bErr != nil {
+					cancelRound()
+					upstreamRes.Settle(0, 0, true)
+					request.finishRound(bErr.Error(), "error")
+					lastErr = bErr
+					break
+				}
+				resp, doErr := httpClient.Do(stdReq)
+				roundWait := time.Since(roundStarted)
+				timing := roundTiming.Snapshot()
+				timing.EgressID = egress.ID
+				request.setRoundTiming(timing)
+
+				if doErr != nil {
+					cancelRound()
+					upstreamRes.Settle(0, 0, true)
+					request.finishRound(doErr.Error(), attemptStatusOf(doErr))
+					lastErr = doErr
+					_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
 					continue
 				}
-			} else {
-				updated, sErr := sjson.SetBytes(reqClone.Body, "model", grant.ChannelModel.Name)
-				if sErr != nil {
-					lastErr = sErr
+				respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+				_ = resp.Body.Close()
+				cancelRound()
+				if readErr != nil {
+					upstreamRes.Settle(0, 0, true)
+					request.finishRound(readErr.Error(), "error")
+					lastErr = readErr
+					_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
 					continue
 				}
-				reqClone.Body = updated
-			}
-			reqClone.Headers.Set("Authorization", "Bearer "+channelKeyTokenOf(*channelKey))
-			if err := applyChannelConfig(channel, reqClone); err != nil {
-				lastErr = err
-				continue
-			}
 
-			egress, _, egressErr := pickEgress(channel, request.ClientCountry)
-			if egressErr != nil {
-				lastErr = egressErr
-				continue
-			}
-			httpClient, clErr := resolveUpstreamClient(channel, egress)
-			if clErr != nil {
-				lastErr = clErr
-				continue
-			}
-
-			roundCtx, cancelRoundCause := context.WithCancelCause(ctx)
-			roundTiming := &rhttp.ConnTiming{}
-			roundCtx = rhttp.WithTiming(roundCtx, roundTiming)
-			cancelRound := func() { cancelRoundCause(context.Canceled) }
-			request.startRound(cancelRound, channel.Name+" · "+channelKey.Name, grant.ChannelModel.Name, wantProtocol,
-				channel.ID, channel.UserID, channel.ShareCode, grant.ChannelModel.SupplyPrice, grant.ChannelModel.PriceCurrency, item.ID)
-			request.setTargetKeyID(channelKey.ID)
-
-			roundStarted := time.Now()
-			stdReq, bErr := httpclient.BuildHttpRequest(roundCtx, reqClone)
-			if bErr != nil {
-				cancelRound()
-				request.finishRound(bErr.Error(), "error")
-				lastErr = bErr
-				continue
-			}
-			resp, doErr := httpClient.Do(stdReq)
-			roundWait := time.Since(roundStarted)
-			timing := roundTiming.Snapshot()
-			timing.EgressID = egress.ID
-			request.setRoundTiming(timing)
-
-			if doErr != nil {
-				cancelRound()
-				request.finishRound(doErr.Error(), attemptStatusOf(doErr))
-				lastErr = doErr
-				continue
-			}
-			respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
-			_ = resp.Body.Close()
-			cancelRound()
-			if readErr != nil {
-				request.finishRound(readErr.Error(), "error")
-				lastErr = readErr
-				continue
-			}
-
-			if resp.StatusCode >= http.StatusBadRequest {
-				failure := &httpclient.Error{
-					Method:     stdReq.Method,
-					URL:        stdReq.URL.String(),
-					StatusCode: resp.StatusCode,
-					Status:     resp.Status,
-					Body:       bytes.Clone(respBody),
-					Headers:    resp.Header,
+				if resp.StatusCode >= http.StatusBadRequest {
+					upstreamRes.Settle(0, 0, true)
+					failure := &httpclient.Error{
+						Method:     stdReq.Method,
+						URL:        stdReq.URL.String(),
+						StatusCode: resp.StatusCode,
+						Status:     resp.Status,
+						Body:       bytes.Clone(respBody),
+						Headers:    resp.Header,
+					}
+					request.finishRound(failure.Error(), attemptStatusOf(failure))
+					lastErr = failure
+					lastStatus = resp.StatusCode
+					class, _ := classifyUpstreamErrorForChannel(failure, channel.Dialect)
+					if class == ErrorClassClient || class == ErrorClassContext || class == ErrorClassPolicy ||
+						(resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 429 && resp.StatusCode != 401 && resp.StatusCode != 402 && resp.StatusCode != 403) {
+						// Client 4xx error — pass back directly without spinning retries
+						request.markFailed(failure, string(respBody), nil)
+						contentType := resp.Header.Get("Content-Type")
+						if contentType == "" {
+							contentType = "application/json"
+						}
+						c.Data(resp.StatusCode, contentType, respBody)
+						return
+					}
+					switch class {
+					case ErrorClassRate:
+						limiter.MarkBlocked(upstreamScopes[1:2], estIn, 1)
+					case ErrorClassAuth, ErrorClassQuota:
+						op.RecordChannelKeyError(channelKey.ID, string(class))
+						_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
+						if class == ErrorClassQuota && !channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0 {
+							_ = op.RecordChannelQuotaError(channel.ID)
+						}
+					default:
+						op.RecordChannelModelError(grant.ChannelModel.ID, string(class))
+						_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
+					}
+					continue
 				}
-				request.finishRound(failure.Error(), attemptStatusOf(failure))
-				lastErr = failure
-				lastStatus = resp.StatusCode
-				if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 429 && resp.StatusCode != 401 && resp.StatusCode != 403 {
-					// Client 4xx error — pass back directly without spinning retries
-					request.markFailed(failure, string(respBody), nil)
-					contentType := resp.Header.Get("Content-Type")
-					if contentType == "" {
+
+				usage := extractPassthroughUsage(kind, speechInput, reqClone.Body, respBody)
+				if usage != nil {
+					upstreamRes.Settle(usage.PromptTokens, usage.CompletionTokens, false)
+				} else {
+					upstreamRes.Settle(0, 0, true)
+				}
+				metrics := usageMetrics(grant.ChannelModel.SupplyPrice, usage)
+				metrics.WaitTime = roundWait.Milliseconds()
+				metrics.RequestSuccess = 1
+				_ = op.ChannelStatsUpdate(channel.ID, metrics)
+				_ = op.ChannelModelStatsUpdate(grant.ChannelModel.ID, metrics)
+				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
+				op.ChannelDailyStatsUpdate(channel.ID, metrics)
+				op.ChannelModelDailyStatsUpdate(grant.ChannelModel.ID, metrics)
+
+				contentType := resp.Header.Get("Content-Type")
+				if contentType == "" {
+					if kind == passthroughKindAudioSpeech {
+						contentType = "audio/mpeg"
+					} else {
 						contentType = "application/json"
 					}
-					c.Data(resp.StatusCode, contentType, respBody)
-					return
 				}
-				continue
-			}
-
-			usage := extractPassthroughUsage(kind, speechInput, reqClone.Body, respBody)
-			metrics := usageMetrics(grant.ChannelModel.SupplyPrice, usage)
-			metrics.WaitTime = roundWait.Milliseconds()
-			metrics.RequestSuccess = 1
-			_ = op.ChannelStatsUpdate(channel.ID, metrics)
-			_ = op.ChannelModelStatsUpdate(grant.ChannelModel.ID, metrics)
-			_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
-			op.ChannelDailyStatsUpdate(channel.ID, metrics)
-			op.ChannelModelDailyStatsUpdate(grant.ChannelModel.ID, metrics)
-
-			contentType := resp.Header.Get("Content-Type")
-			if contentType == "" {
-				if kind == passthroughKindAudioSpeech {
-					contentType = "audio/mpeg"
-				} else {
-					contentType = "application/json"
+				logResp := string(respBody)
+				if kind == passthroughKindAudioSpeech && !strings.Contains(strings.ToLower(contentType), "json") {
+					logResp = fmt.Sprintf("[binary %s, %d bytes]", contentType, len(respBody))
 				}
+				request.finishRound("", "success")
+				request.markSucceeded(logResp, usage)
+				c.Data(resp.StatusCode, contentType, respBody)
+				return
 			}
-			logResp := string(respBody)
-			if kind == passthroughKindAudioSpeech && !strings.Contains(strings.ToLower(contentType), "json") {
-				logResp = fmt.Sprintf("[binary %s, %d bytes]", contentType, len(respBody))
-			}
-			request.finishRound("", "success")
-			request.markSucceeded(logResp, usage)
-			c.Data(resp.StatusCode, contentType, respBody)
-			return
 		}
 
 		if lastErr == nil {
@@ -354,15 +401,21 @@ func selectPassthroughCandidates(items []model.GroupItem, want model.Protocol) [
 		if err != nil || grant.ChannelModel == nil {
 			continue
 		}
-		if grant.Protocols&want != 0 {
+		ch, err := op.ChannelGet(grant.ChannelModel.ChannelID)
+		if err != nil || !ch.Enabled {
+			continue
+		}
+		keys, _ := op.AvailableRotationKeysForRequest(ch, grant.ChannelModel.ID, want)
+		if len(keys) == 0 {
+			continue
+		}
+		if item.Protocols&want != 0 {
 			exact = append(exact, item)
 			continue
 		}
 		// Allow OpenAI-compatible generic channels configured before Embedding/Audio bits were added.
-		if grant.Protocols&model.ProtocolOpenAIChatCompletion != 0 {
-			if ch, err := op.ChannelGet(grant.ChannelModel.ChannelID); err == nil && (ch.Dialect == "" || ch.Dialect == model.DialectGeneric) {
-				fallback = append(fallback, item)
-			}
+		if item.Protocols&model.ProtocolOpenAIChatCompletion != 0 && (ch.Dialect == "" || ch.Dialect == model.DialectGeneric) {
+			fallback = append(fallback, item)
 		}
 	}
 	if len(exact) > 0 {

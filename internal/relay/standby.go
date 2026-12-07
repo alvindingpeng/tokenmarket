@@ -23,8 +23,12 @@ func reserveStandby(group model.Group) (model.Group, model.GroupItem) {
 	if group.Mode == model.GroupModeManual || group.RelayConfig.StandbyGrantID == 0 || len(group.Items) < 2 {
 		return group, model.GroupItem{}
 	}
+	standbyModelID := 0
+	if grant, err := op.ChannelGrantLookup(group.RelayConfig.StandbyGrantID); err == nil {
+		standbyModelID = grant.ChannelModelID
+	}
 	for i, item := range group.Items {
-		if item.ChannelGrantID == group.RelayConfig.StandbyGrantID {
+		if item.ChannelGrantID == group.RelayConfig.StandbyGrantID || (standbyModelID != 0 && item.ChannelModelID == standbyModelID) {
 			group.Items = slices.Clone(group.Items)
 			group.Items[i].Available = false
 			group.StandbyItemID = item.ID
@@ -61,8 +65,8 @@ func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protoco
 			}
 		}
 	}
-	grant, err := op.ChannelGrantGet(item.ChannelGrantID)
-	if err != nil || grant.Protocols&protocol == 0 || grant.ChannelModel.Kind != model.MediaKindText {
+	grant, err := op.ChannelGrantForRouting(item.ChannelGrantID)
+	if err != nil || item.Protocols&protocol == 0 || grant.ChannelModel.Kind != model.MediaKindText {
 		return false
 	}
 	if active && autoCircuitOpen(group.ID, task.name) {
@@ -79,6 +83,13 @@ func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protoco
 		return !exceeded
 	}
 	return reason == ""
+}
+
+func isStatefulResponsesRequest(body []byte, protocol model.Protocol) bool {
+	if protocol != model.ProtocolOpenAIResponse {
+		return false
+	}
+	return gjson.GetBytes(body, "previous_response_id").Exists() || gjson.GetBytes(body, "conversation").Exists()
 }
 
 func canReplayWithAnotherKey(body []byte, protocol model.Protocol) bool {

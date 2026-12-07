@@ -802,24 +802,31 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				continue
 			}
 
-			keyScoped := channel.Dialect.Subscribable() || channel.RotatesGrantedKeys()
-			pooled := channel.Dialect.Subscribable()
-			if channel.RotatesGrantedKeys() && !isMediaProtocol(requestProtocol) && canReplayWithAnotherKey(raw.Body, requestProtocol) {
-				task := classifyAuto(raw.Body, requestProtocol, estIn, estOut)
-				pooled = task.name != AutoTaskUnsupported && task.name != AutoTaskTool
-			}
-			pooled = pooled && !usingStandby
+			multiKey := channel.Dialect.Subscribable() || op.ChannelModelGrantedKeyCount(channel, item.ChannelModelID) > 1
+			keyScoped := multiKey
+			statefulResponses := isStatefulResponsesRequest(raw.Body, requestProtocol)
 			channelKey := grant.ChannelKey
+			effectiveGrant := grant
+			pooled := !usingStandby && (!statefulResponses || channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())))
 			var skippedKeys map[int]bool
 			var keyRetryError error
+			pickKey := func(allowProbe bool) (*model.ChannelKey, model.ChannelGrant) {
+				picked, pickedGrant := rotatingKey(channel, item, requestProtocol, skippedKeys, allowProbe)
+				if picked != nil && pickedGrant.ID != 0 {
+					pickedGrant.ChannelModel = grant.ChannelModel
+					pickedGrant.ChannelKey = picked
+					return picked, pickedGrant
+				}
+				return picked, effectiveGrant
+			}
 			if pooled {
 				skippedKeys = make(map[int]bool)
 				if standbyItem.ID != 0 && standbyItem.ChannelModelID == item.ChannelModelID {
 					skippedKeys[standbyItem.ChannelKeyID] = true
 				}
-				channelKey = rotatingKey(channel, item, skippedKeys, false)
+				channelKey, effectiveGrant = pickKey(false)
 				if channelKey == nil && probeHeldBy(group.ID, item.ID) {
-					channelKey = rotatingKey(channel, item, skippedKeys, true)
+					channelKey, effectiveGrant = pickKey(true)
 				}
 				if channelKey == nil {
 					releaseRouteProbe(group, item.ID)
@@ -837,18 +844,25 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 			canSwitchKey := pooled && !usingStandby && !isMediaProtocol(requestProtocol) &&
 				canReplayWithAnotherKey(raw.Body, requestProtocol)
-			nextKey := func() *model.ChannelKey {
+			nextKey := func() (*model.ChannelKey, model.ChannelGrant) {
 				if !canSwitchKey || c.Writer.Written() || (limit > 0 && totalAttempts >= limit) {
-					return nil
+					return nil, effectiveGrant
 				}
 				skippedKeys[channelKey.ID] = true
-				return rotatingKey(channel, item, skippedKeys, false)
+				return pickKey(false)
+			}
+			nextAdmissionKey := func() (*model.ChannelKey, model.ChannelGrant) {
+				if !pooled || usingStandby || c.Writer.Written() {
+					return nil, effectiveGrant
+				}
+				skippedKeys[channelKey.ID] = true
+				return pickKey(false)
 			}
 
 		retryChannelKey:
 
 			if session != "" && group.AutoRequestCosts != nil {
-				revision := op.AutoUpstreamRevision(channel, grant)
+				revision := op.AutoUpstreamRevision(channel, effectiveGrant)
 				if observedTask.signedHistory && sessionRevision != revision {
 					request.addRouteEvent("auto_routing", "auto_session_upstream_changed")
 					stop(errors.New("signed continuation unavailable: auto_session_upstream_changed"), http.StatusServiceUnavailable)
@@ -897,7 +911,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 			// 在渠道授权支持的协议内选出本轮上游协议, 按该协议的路径与授权绑定的凭据构造出站转换器。
 			// 先于登记本轮目标: 选中的协议是本轮目标的一部分, 需与渠道和模型一并推给界面。
-			outbound, targetProtocol, passthrough, err := buildOutbound(channel, grant, *channelKey, requestProtocol, format)
+			outbound, targetProtocol, passthrough, err := buildOutbound(channel, effectiveGrant, *channelKey, requestProtocol, format)
 			if usingStandby && (err != nil || !passthrough || targetProtocol != requestProtocol) {
 				stop(standby.lastError, upstreamStatus(standby.lastError))
 				return
@@ -919,7 +933,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 媒体计费上下文: 仅媒体形态模型登记; 文本模型此项保持零值, settlement 走 token 路径不变。
 			// 选择上游时只在本组成员内挑选 kind=image 的成员, 故只要命中即可认定本轮用媒体计费。
 			if channelModel.Kind != model.MediaKindText {
-				request.setMediaTarget(channelModel.Kind, channelModel.MediaSupply, grant.ID)
+				request.setMediaTarget(channelModel.Kind, channelModel.MediaSupply, effectiveGrant.ID)
 			}
 
 			// 出口池: 渠道配了出口就按实测耗时择优, 没配则 egress 为零值, 沿用渠道自身的代理配置。
@@ -980,8 +994,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					// 不立刻重选而是走等待路径限速: 排队按 MaxWaitSeconds 预算等待, 等待关闭则按 429
 					// 立即回绝 —— 既不空转, 也不越过等待队列的公平性。
 					if decision.BlockedScope.Kind == model.RateScopeChannelKey {
-						if alternate := nextKey(); alternate != nil {
-							channelKey = alternate
+						if alternate, altGrant := nextAdmissionKey(); alternate != nil {
+							channelKey, effectiveGrant = alternate, altGrant
 							request.addRouteEvent("selection", "channel_key_switch")
 							goto retryChannelKey
 						}
@@ -1095,14 +1109,14 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					} else {
 						op.RecordChannelKeyError(channelKey.ID, string(class))
 					}
-					if alternate := nextKey(); alternate != nil {
+					if alternate, altGrant := nextKey(); alternate != nil {
 						upstreamReservation.Settle(0, 0, true)
 						cancelRound()
 						releaseRouteProbe(group, item.ID)
 						if class != ErrorClassRate {
 							_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
 						}
-						channelKey, keyRetryError = alternate, err
+						channelKey, effectiveGrant, keyRetryError = alternate, altGrant, err
 						request.addRouteEvent("selection", "channel_key_switch")
 						goto retryChannelKey
 					}
@@ -1111,11 +1125,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				if canary {
 					canaryFailed = true
 				}
+				channelQuotaExhausted := class == ErrorClassQuota && (!keyScoped || (!channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0))
 				if group.Mode == model.GroupModeScore {
 					// Rate failures are bounded by rateRetryBackoff and must be probed again after the wait;
 					// all other score-mode failures remain excluded for this request.
 					if class != ErrorClassRate {
-						scoreRetries.exclude(item, class == ErrorClassQuota && !keyScoped)
+						scoreRetries.exclude(item, channelQuotaExhausted)
 					}
 					lastScoreError = err
 				}
@@ -1175,7 +1190,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, time.Since(roundStartedAt).Milliseconds(), false)
 					// 记录 Key / 渠道模型错误用于故障熔断
 					// 余额不足立即熔断整个渠道; 凭据失效仍只影响该 Key, 临时故障隔离到渠道模型。
-					if class == ErrorClassQuota && !keyScoped {
+					if channelQuotaExhausted {
 						op.RecordChannelQuotaError(channel.ID)
 					} else if !keyScoped && class == ErrorClassAuth {
 						op.RecordChannelKeyError(channelKey.ID, string(class))
@@ -1515,9 +1530,16 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 						if countFailure {
 							recordMemberMetric(group.ID, item.ID, channelModel.ID, group.RelayConfig.MetricWindowSize, roundWaitTime, false)
 							recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, roundWaitTime, false)
-							if class == ErrorClassQuota && !keyScoped {
-								op.RecordChannelQuotaError(channel.ID)
-							} else if class == ErrorClassAuth || (keyScoped && class == ErrorClassQuota) {
+							if class == ErrorClassQuota {
+								if keyScoped {
+									op.RecordChannelKeyError(channelKey.ID, string(class))
+									if !channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0 {
+										op.RecordChannelQuotaError(channel.ID)
+									}
+								} else {
+									op.RecordChannelQuotaError(channel.ID)
+								}
+							} else if class == ErrorClassAuth {
 								op.RecordChannelKeyError(channelKey.ID, string(class))
 							} else if class == ErrorClassOverload || class == ErrorClassTransient || class == ErrorClassUnknown {
 								op.RecordChannelModelError(channelModel.ID, string(class))

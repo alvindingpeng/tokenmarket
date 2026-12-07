@@ -172,30 +172,28 @@ function ModelPickerSection({
     const selectedKeys = useMemo(() => new Set(selectedMembers.map(memberKey)), [selectedMembers]);
     const normalizedSearch = searchKeyword.trim().toLowerCase();
 
-    // 候选按渠道 -> 模型 -> 凭据三级组织: 一个模型可有多份凭据, 各自是独立授权, 需再展开一级才能分别选取。
-    // 三级顺序沿用后端给出的候选顺序: Map 保留插入顺序, 后端已按渠道, 模型, 凭据排好, 此处无需再排。
+    // 候选按渠道 -> 模型两级组织: 同一渠道同一模型的多把 Key 已在后端合并为一条池化候选, 点击模型行即可加入分组,
+    // 内部转发时自动对该模型下的可用 Key 池进行轮询。
     const channels = useMemo(() => {
         const byChannel = new Map<number, {
             id: number;
             name: string;
-            models: Map<string, SelectedMember[]>;
+            models: SelectedMember[];
+            seenModelKeys: Set<string>;
         }>();
         grantMembers.forEach((mc) => {
             let channel = byChannel.get(mc.channel_id);
             if (!channel) {
-                channel = { id: mc.channel_id, name: mc.channel_name, models: new Map() };
+                channel = { id: mc.channel_id, name: mc.channel_name, models: [], seenModelKeys: new Set() };
                 byChannel.set(mc.channel_id, channel);
             }
-            const grants = channel.models.get(mc.name);
-            if (grants) grants.push(mc);
-            else channel.models.set(mc.name, [mc]);
+            const mk = memberKey(mc);
+            if (channel.seenModelKeys.has(mk)) return;
+            channel.seenModelKeys.add(mk);
+            channel.models.push(mc);
         });
 
-        return Array.from(byChannel.values()).map((channel) => ({
-            id: channel.id,
-            name: channel.name,
-            models: Array.from(channel.models, ([name, grants]) => ({ name, grants })),
-        }));
+        return Array.from(byChannel.values()).map(({ id, name, models }) => ({ id, name, models }));
     }, [grantMembers]);
 
     const filteredChannels = useMemo(() => {
@@ -249,10 +247,8 @@ function ModelPickerSection({
             <div className="flex-1 min-h-0 overflow-y-auto p-2">
                 <Accordion type="multiple" className="w-full space-y-2">
                     {filteredChannels.map((channel) => {
-                        // 计数按授权算而非按模型: 展开后每份凭据都是一个可选项。
-                        const grants = channel.models.flatMap((model) => model.grants);
-                        const total = grants.length;
-                        const selectedCount = grants.reduce(
+                        const total = channel.models.length;
+                        const selectedCount = channel.models.reduce(
                             (acc, m) => acc + (selectedKeys.has(memberKey(m)) ? 1 : 0),
                             0
                         );
@@ -271,75 +267,57 @@ function ModelPickerSection({
                                 </AccordionPrimitive.Header>
                                 <AccordionContent className="px-2 pt-2">
                                     <div className="flex flex-col gap-1.5">
-                                        {channel.models.map((model) => {
-                                            const { Icon, className: iconClassName } = getModelIcon(model.name);
-                                            const modelSelected = model.grants.reduce(
-                                                (acc, m) => acc + (selectedKeys.has(memberKey(m)) ? 1 : 0),
-                                                0
-                                            );
-                                            // 对客价: 供货价经系统上浮后的价格, 与计费同口径; 同一模型各授权价格一致, 取第一条展示。
-                                            const userPrice = model.grants.find((m) => m.user_price)?.user_price;
+                                        {channel.models.map((m) => {
+                                            const { Icon, className: iconClassName } = getModelIcon(m.name);
+                                            const isSelected = selectedKeys.has(memberKey(m));
                                             return (
-                                                <div key={model.name} className="rounded-lg border border-border/50 bg-background">
-                                                    {/* 模型行只作分组标题, 不可点选: 可选的是它下面的凭据, 一份凭据一条授权。 */}
-                                                    <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                                                <button
+                                                    key={memberKey(m)}
+                                                    type="button"
+                                                    onClick={() => !isSelected && onAdd(m)}
+                                                    disabled={isSelected}
+                                                    className={cn(
+                                                        'flex w-full flex-col gap-1 rounded-lg border border-border/50 bg-background px-2.5 py-2 text-left transition-colors',
+                                                        isSelected ? 'opacity-60 cursor-not-allowed' : 'hover:bg-muted'
+                                                    )}
+                                                >
+                                                    <div className="flex w-full items-center justify-between gap-2">
                                                         <span className="flex items-center gap-2 min-w-0">
                                                             <Icon aria-hidden="true" className={iconClassName} width={16} height={16} />
-                                                            <span className="text-sm font-medium truncate">{model.name}</span>
+                                                            <span className="text-sm font-medium truncate">{m.name}</span>
+                                                            {(m.key_count ?? 0) > 1 && (
+                                                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] leading-4 text-muted-foreground tabular-nums">
+                                                                    {t('keyPoolCount', { count: m.key_count! })}
+                                                                </span>
+                                                            )}
+                                                            {PROTOCOL_TAGS.map(({ bit, label }) => (m.protocols & bit) !== 0 && (
+                                                                <span
+                                                                    key={bit}
+                                                                    className="shrink-0 rounded border border-border/60 px-1 text-[10px] leading-4 text-muted-foreground"
+                                                                >
+                                                                    {label}
+                                                                </span>
+                                                            ))}
                                                         </span>
-                                                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                                            {model.grants.length - modelSelected}/{model.grants.length}
+                                                        <span className="shrink-0 text-muted-foreground">
+                                                            {isSelected ? (
+                                                                <Check className="size-4 text-primary" />
+                                                            ) : (
+                                                                <Plus className="size-4" />
+                                                            )}
                                                         </span>
                                                     </div>
-                                                    {userPrice && (
-                                                        <p className="px-2.5 pb-2 -mt-1 text-[10px] text-muted-foreground tabular-nums">
+                                                    {m.user_price && (
+                                                        <p className="pl-6 text-[10px] text-muted-foreground tabular-nums">
                                                             {t('modelPrice', {
-                                                                input: userPrice.input.toFixed(6),
-                                                                output: userPrice.output.toFixed(6),
-                                                                cacheRead: userPrice.cache_read.toFixed(6),
-                                                                cacheWrite: userPrice.cache_write.toFixed(6),
+                                                                input: m.user_price.input.toFixed(6),
+                                                                output: m.user_price.output.toFixed(6),
+                                                                cacheRead: m.user_price.cache_read.toFixed(6),
+                                                                cacheWrite: m.user_price.cache_write.toFixed(6),
                                                             })}
                                                         </p>
                                                     )}
-
-                                                    <div className="flex flex-col border-t border-border/50">
-                                                        {model.grants.map((m) => {
-                                                            const isSelected = selectedKeys.has(memberKey(m));
-                                                            return (
-                                                                <button
-                                                                    key={memberKey(m)}
-                                                                    type="button"
-                                                                    onClick={() => !isSelected && onAdd(m)}
-                                                                    disabled={isSelected}
-                                                                    className={cn(
-                                                                        'flex w-full items-center justify-between gap-2 px-2.5 py-1.5 pl-8 text-left transition-colors',
-                                                                        isSelected ? 'opacity-60 cursor-not-allowed' : 'hover:bg-muted'
-                                                                    )}
-                                                                >
-                                                                    <span className="flex min-w-0 items-center gap-2">
-                                                                        <span className="truncate text-xs text-muted-foreground">{m.key_name}</span>
-                                                                        {/* 标出该凭据讲得通的协议: 同一模型的不同凭据可能只支持其中一部分, 选之前就要能看出来。 */}
-                                                                        {PROTOCOL_TAGS.map(({ bit, label }) => (m.protocols & bit) !== 0 && (
-                                                                            <span
-                                                                                key={bit}
-                                                                                className="shrink-0 rounded border border-border/60 px-1 text-[10px] leading-4 text-muted-foreground"
-                                                                            >
-                                                                                {label}
-                                                                            </span>
-                                                                        ))}
-                                                                    </span>
-                                                                    <span className="shrink-0 text-muted-foreground">
-                                                                        {isSelected ? (
-                                                                            <Check className="size-4 text-primary" />
-                                                                        ) : (
-                                                                            <Plus className="size-4" />
-                                                                        )}
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
+                                                </button>
                                             );
                                         })}
                                     </div>
@@ -432,13 +410,16 @@ export function GroupEditor({
     const modelMeta = useTranslations('model.card');
     const { data: grantCandidates = [] } = useChannelGrantList();
     const grantMembers = useMemo<SelectedMember[]>(() => grantCandidates.map((grant) => ({
-        id: String(grant.id),
+        id: memberKey({ channel_grant_id: grant.id, channel_model_id: grant.channel_model_id }),
         channel_grant_id: grant.id,
+        channel_model_id: grant.channel_model_id,
         name: grant.model_name,
         enabled: grant.available,
         channel_id: grant.channel_id,
         channel_name: grant.channel_name,
         key_name: grant.key_name,
+        key_count: grant.key_count,
+        available_key_count: grant.available_key_count,
         protocols: grant.protocols,
         context_length: grant.context_length,
         max_output: grant.max_output,

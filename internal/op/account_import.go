@@ -133,6 +133,7 @@ func AccountImport(ctx context.Context, channelID int, spec AccountImportSpec, n
 	}
 	channelKeyCache.Set(stored.ID, stored)
 	result.ExpiresAt = stored.TokenExpiresAt
+	inheritChannelGrantsForImportedKey(ctx, channelID, stored.ID)
 
 	// oauth 类若已有续期令牌, 导入时顺手刷一次:
 	// 这样导入的账号立刻就能用, 而不必等到下一个刷新周期; 也让"这份 JSON 到底能不能用"
@@ -178,6 +179,57 @@ func isUniqueViolation(err error) bool {
 	}
 	message := strings.ToLower(err.Error())
 	return strings.Contains(message, "unique constraint") || strings.Contains(message, "duplicate key")
+}
+
+// inheritChannelGrantsForImportedKey grants existing channel models' union protocols to a newly imported key
+// on non-subscription channels so it participates in key-pool rotation immediately.
+func inheritChannelGrantsForImportedKey(ctx context.Context, channelID, channelKeyID int) {
+	var ch model.Channel
+	if cached, ok := channelCache.Get(channelID); ok {
+		ch = cached
+	} else if err := db.GetDB().WithContext(ctx).First(&ch, channelID).Error; err != nil {
+		return
+	}
+	if ch.Dialect.Subscribable() {
+		return
+	}
+	var models []model.ChannelModel
+	if err := db.GetDB().WithContext(ctx).Where("channel_id = ?", channelID).Find(&models).Error; err != nil || len(models) == 0 {
+		return
+	}
+	modelIDs := make([]int, 0, len(models))
+	for _, m := range models {
+		modelIDs = append(modelIDs, m.ID)
+	}
+	var existingGrants []model.ChannelGrant
+	if err := db.GetDB().WithContext(ctx).Where("channel_model_id IN ?", modelIDs).Find(&existingGrants).Error; err != nil {
+		return
+	}
+	protoByModel := make(map[int]model.Protocol, len(models))
+	alreadyGranted := make(map[int]bool)
+	for _, g := range existingGrants {
+		protoByModel[g.ChannelModelID] |= g.Protocols
+		if g.ChannelKeyID == channelKeyID {
+			alreadyGranted[g.ChannelModelID] = true
+		}
+	}
+	for _, m := range models {
+		if alreadyGranted[m.ID] {
+			continue
+		}
+		protos := protoByModel[m.ID]
+		if protos == 0 {
+			continue
+		}
+		newGrant := model.ChannelGrant{
+			ChannelModelID: m.ID,
+			ChannelKeyID:   channelKeyID,
+			Protocols:      protos,
+		}
+		if err := db.GetDB().WithContext(ctx).Create(&newGrant).Error; err == nil {
+			channelGrantCache.Set(newGrant.ID, newGrant)
+		}
+	}
 }
 
 // accountPlatformRequiredByChannel 返回某渠道方言**只**接受哪个平台的凭据; 空串表示不限。

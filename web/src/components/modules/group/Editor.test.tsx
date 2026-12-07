@@ -7,6 +7,7 @@ import en from '@/locales/en.json';
 import zhHans from '@/locales/zh_hans.json';
 import zhHant from '@/locales/zh_hant.json';
 import { GroupEditor } from './Editor';
+import { memberKey } from './utils';
 
 // Open the real routing panel for SSR without a browser; all fields remain real controls.
 vi.mock('@/components/ui/tabs', async (importOriginal) => {
@@ -87,5 +88,16 @@ describe('retry explanation locale contract', () => {
         expect(messages.group.form.max_total_attemptsHint).toContain(first);
         expect(messages.group.form.scoreRetryHint).toContain(limit);
         expect(messages.group.form.scoreRetryHint).toContain(noReturn);
+    });
+});
+
+describe('memberKey pooling identity', () => {
+    it('identifies pooled members by channel_model_id when available', () => {
+        expect(memberKey({ channel_grant_id: 101, channel_model_id: 42 })).toBe('m:42');
+        expect(memberKey({ channel_grant_id: 102, channel_model_id: 42 })).toBe('m:42');
+    });
+
+    it('falls back to channel_grant_id when channel_model_id is absent', () => {
+        expect(memberKey({ channel_grant_id: 101 })).toBe('101');
     });
 });

@@ -24,16 +24,118 @@ func AvailableChannelKeys(channelID int) []model.ChannelKey {
 
 func AvailableRotationKeys(channel model.Channel, modelID int, protocols model.Protocol) []model.ChannelKey {
 	keys := AvailableChannelKeys(channel.ID)
-	if !channel.RotatesGrantedKeys() {
+	if channel.Dialect.Subscribable() {
 		return keys
 	}
 	granted := make(map[int]bool)
 	for _, grant := range channelGrantCache.GetAll() {
-		if grant.ChannelModelID == modelID && grant.Protocols&protocols == protocols {
+		if grant.ChannelModelID == modelID && (protocols == 0 || grant.Protocols&protocols != 0) {
 			granted[grant.ChannelKeyID] = true
 		}
 	}
 	return slices.DeleteFunc(keys, func(key model.ChannelKey) bool { return !granted[key.ID] })
+}
+
+// AvailableRotationKeysByPreference splits available keys for (channel, modelID) into exact
+// protocol matches and compatible fallback keys (when conversion is valid), returning each key's
+// effective ChannelGrant for outbound construction.
+func AvailableRotationKeysByPreference(channel model.Channel, modelID int, wantProtocol model.Protocol) (exact []model.ChannelKey, fallback []model.ChannelKey, grantByKey map[int]model.ChannelGrant) {
+	keys := AvailableChannelKeys(channel.ID)
+	grantByKey = make(map[int]model.ChannelGrant, len(keys))
+	var grantsForModel []model.ChannelGrant
+	for _, grant := range channelGrantCache.GetAll() {
+		if grant.ChannelModelID == modelID {
+			grantsForModel = append(grantsForModel, grant)
+		}
+	}
+	var canonicalGrant model.ChannelGrant
+	for _, grant := range grantsForModel {
+		if canonicalGrant.ID == 0 || grant.ID < canonicalGrant.ID {
+			canonicalGrant = grant
+		}
+		grantByKey[grant.ChannelKeyID] = grant
+	}
+	if channel.Dialect.Subscribable() {
+		for _, key := range keys {
+			if _, ok := grantByKey[key.ID]; !ok && canonicalGrant.ID != 0 {
+				g := canonicalGrant
+				g.ChannelKeyID = key.ID
+				grantByKey[key.ID] = g
+			}
+		}
+		return keys, nil, grantByKey
+	}
+
+	const textConvertibleMask = model.ProtocolAnthropicMessage |
+		model.ProtocolOpenAIResponse |
+		model.ProtocolOpenAIChatCompletion |
+		model.ProtocolGeminiCLI |
+		model.ProtocolXunfeiSparkWS
+
+	exact = make([]model.ChannelKey, 0, len(keys))
+	fallback = make([]model.ChannelKey, 0, len(keys))
+	for _, key := range keys {
+		grant, ok := grantByKey[key.ID]
+		if !ok {
+			continue
+		}
+		if wantProtocol == 0 || grant.Protocols&wantProtocol != 0 {
+			exact = append(exact, key)
+			continue
+		}
+		if wantProtocol == model.ProtocolOpenAIImage || wantProtocol == model.ProtocolOpenAIVideo {
+			continue
+		}
+		if wantProtocol == model.ProtocolOpenAIEmbedding || wantProtocol == model.ProtocolOpenAIAudio {
+			if (channel.Dialect == "" || channel.Dialect == model.DialectGeneric) && grant.Protocols&model.ProtocolOpenAIChatCompletion != 0 {
+				fallback = append(fallback, key)
+			}
+			continue
+		}
+		if grant.Protocols&textConvertibleMask != 0 {
+			fallback = append(fallback, key)
+		}
+	}
+	return exact, fallback, grantByKey
+}
+
+// AvailableRotationKeysForRequest returns all available keys for (channel, modelID) compatible with wantProtocol,
+// with exact-protocol keys ordered before cross-protocol fallbacks.
+func AvailableRotationKeysForRequest(channel model.Channel, modelID int, wantProtocol model.Protocol) ([]model.ChannelKey, map[int]model.ChannelGrant) {
+	exact, fallback, grantByKey := AvailableRotationKeysByPreference(channel, modelID, wantProtocol)
+	if len(fallback) == 0 {
+		return exact, grantByKey
+	}
+	combined := make([]model.ChannelKey, 0, len(exact)+len(fallback))
+	combined = append(combined, exact...)
+	combined = append(combined, fallback...)
+	return combined, grantByKey
+}
+
+// ChannelModelGrantedKeyCount returns the number of enabled keys eligible to serve modelID on channel.
+func ChannelModelGrantedKeyCount(channel model.Channel, modelID int) int {
+	if channel.Dialect.Subscribable() {
+		count := 0
+		for _, key := range ChannelKeysByChannel(channel.ID) {
+			if key.Enabled {
+				count++
+			}
+		}
+		return count
+	}
+	granted := make(map[int]bool)
+	for _, grant := range channelGrantCache.GetAll() {
+		if grant.ChannelModelID == modelID {
+			granted[grant.ChannelKeyID] = true
+		}
+	}
+	count := 0
+	for keyID := range granted {
+		if key, ok := channelKeyCache.Get(keyID); ok && key.Enabled {
+			count++
+		}
+	}
+	return count
 }
 
 // ChannelKeysByChannel 返回一个渠道的全部凭据(含已停用), 供按凭据名或凭据 ID 反查凭据的调用方使用,

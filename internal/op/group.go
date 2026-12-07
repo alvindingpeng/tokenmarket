@@ -150,8 +150,20 @@ func GroupGetByName(name string, ownerID uint) (model.Group, error) {
 	return group, nil
 }
 
+// canonicalGrantOf resolves grantID to the canonical grant ID for its ChannelModelID.
+func canonicalGrantOf(grantID int) (canonicalID int, modelID int, ok bool) {
+	grant, ok := channelGrantCache.Get(grantID)
+	if !ok {
+		return 0, 0, false
+	}
+	if pool, poolOK := channelModelPoolOf(grant.ChannelModelID); poolOK {
+		return pool.CanonicalGrant.ID, grant.ChannelModelID, true
+	}
+	return grant.ID, grant.ChannelModelID, true
+}
+
 // GroupCreate 创建分组及其成员并刷新缓存, 返回创建后的分组。
-// 成员的提交顺序即优先级顺序。
+// 成员的提交顺序即优先级顺序, 同一 (渠道, 模型) 只保留一条规范成员。
 func GroupCreate(req *model.GroupCreateRequest, scope model.Scope, ctx context.Context) (*model.Group, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -162,7 +174,7 @@ func GroupCreate(req *model.GroupCreateRequest, scope model.Scope, ctx context.C
 		Name:        name,
 		Mode:        req.Mode,
 		RelayConfig: req.RelayConfig,
-		Items:       make([]model.GroupItem, len(req.Items)),
+		Items:       make([]model.GroupItem, 0, len(req.Items)),
 	}
 	if group.Mode == "" {
 		group.Mode = model.GroupModeManual
@@ -171,11 +183,28 @@ func GroupCreate(req *model.GroupCreateRequest, scope model.Scope, ctx context.C
 	// 新建分组的成员主键由数据库分配, 客户端不可能预先知道, 因此创建时不可能指定有效的灰度成员;
 	// 灰度只能在分组存在后设置, 这里一律清掉, 免得留下一个永远指不到的悬空 ID。
 	group.RelayConfig.CanaryItemID = 0
-	for i, item := range req.Items {
+	seenModel := make(map[int]bool, len(req.Items))
+	priority := 1
+	for _, item := range req.Items {
 		if err := validateGroupItemAccess(item.ChannelGrantID, scope); err != nil {
 			return nil, err
 		}
-		group.Items[i] = model.GroupItem{ChannelGrantID: item.ChannelGrantID, Priority: i + 1}
+		canonicalID, modelID, _ := canonicalGrantOf(item.ChannelGrantID)
+		if modelID != 0 {
+			if seenModel[modelID] {
+				continue
+			}
+			seenModel[modelID] = true
+		}
+		if group.RelayConfig.StandbyGrantID == item.ChannelGrantID && canonicalID != 0 {
+			group.RelayConfig.StandbyGrantID = canonicalID
+		}
+		targetGrantID := item.ChannelGrantID
+		if canonicalID != 0 {
+			targetGrantID = canonicalID
+		}
+		group.Items = append(group.Items, model.GroupItem{ChannelGrantID: targetGrantID, Priority: priority})
+		priority++
 	}
 	clearMissingStandby(&group)
 	if err := db.GetDB().WithContext(ctx).Create(&group).Error; err != nil {
@@ -220,8 +249,21 @@ func validateGroupItemAccess(grantID int, scope model.Scope) error {
 // clearMissingStandby keeps the configured grant tied to a member of this group.
 func clearMissingStandby(group *model.Group) bool {
 	id := group.RelayConfig.StandbyGrantID
-	if id == 0 || len(group.Items) >= 2 && slices.ContainsFunc(group.Items, func(item model.GroupItem) bool { return item.ChannelGrantID == id }) {
+	if id == 0 {
 		return false
+	}
+	if len(group.Items) >= 2 {
+		if slices.ContainsFunc(group.Items, func(item model.GroupItem) bool { return item.ChannelGrantID == id }) {
+			return false
+		}
+		if _, standbyModelID, ok := canonicalGrantOf(id); ok && standbyModelID != 0 {
+			for _, item := range group.Items {
+				if _, itemModelID, itemOK := canonicalGrantOf(item.ChannelGrantID); itemOK && itemModelID == standbyModelID {
+					group.RelayConfig.StandbyGrantID = item.ChannelGrantID
+					return true
+				}
+			}
+		}
 	}
 	group.RelayConfig.StandbyGrantID = 0
 	group.RelayConfig.StandbyAfterFailures = 0
@@ -330,38 +372,114 @@ func GroupUpdate(id int, req *model.GroupUpdateRequest, scope model.Scope, ctx c
 }
 
 // syncGroupItems 按提交的成员集合新增, 重排与删除分组成员。
-// 成员在分组内按渠道授权唯一, 该授权作为匹配依据, 由此已有成员保留其主键:
-// 主键被分组的当前成员和 Relay 的路由状态引用, 换主键会让人工选择与冷却记录失效。
-// 优先级一律按提交顺序重写, 前端只需提交当前排列, 无需自行算出哪些成员的顺序发生了变化。
+// 成员在分组内按渠道模型(channel_model_id)去重并规范化到代表授权 ID, 保留已有成员主键以免打断人工选择与冷却记录。
 func syncGroupItems(tx *gorm.DB, groupID int, requested []model.GroupItemInput) error {
 	var existing []model.GroupItem
-	if err := tx.Where("group_id = ?", groupID).Find(&existing).Error; err != nil {
+	if err := tx.Where("group_id = ?", groupID).Order("priority ASC, id ASC").Find(&existing).Error; err != nil {
 		return fmt.Errorf("failed to load group items: %w", err)
 	}
-	existingByGrant := make(map[int]model.GroupItem, len(existing))
+	existingGrantIDs := make([]int, 0, len(existing))
 	for _, item := range existing {
-		existingByGrant[item.ChannelGrantID] = item
+		existingGrantIDs = append(existingGrantIDs, item.ChannelGrantID)
+	}
+	modelByExistingGrant := make(map[int]int, len(existing))
+	if len(existingGrantIDs) > 0 {
+		var grants []model.ChannelGrant
+		if err := tx.Where("id IN ?", existingGrantIDs).Find(&grants).Error; err != nil {
+			return fmt.Errorf("failed to load group item grants: %w", err)
+		}
+		for _, g := range grants {
+			modelByExistingGrant[g.ID] = g.ChannelModelID
+		}
+	}
+	existingByModel := make(map[int]model.GroupItem, len(existing))
+	existingByGrant := make(map[int]model.GroupItem, len(existing))
+	var duplicateIDs []int
+	for _, item := range existing {
+		modelID := modelByExistingGrant[item.ChannelGrantID]
+		if modelID != 0 {
+			if keeper, ok := existingByModel[modelID]; ok {
+				if err := tx.Model(&model.Group{}).
+					Where("id = ? AND active_item_id = ?", groupID, item.ID).
+					Update("active_item_id", keeper.ID).Error; err != nil {
+					return fmt.Errorf("failed to repoint active item: %w", err)
+				}
+				duplicateIDs = append(duplicateIDs, item.ID)
+				continue
+			}
+			existingByModel[modelID] = item
+		} else {
+			existingByGrant[item.ChannelGrantID] = item
+		}
+	}
+	// Delete legacy duplicate rows BEFORE normalizing remaining keepers' channel_grant_id to avoid idx_group_grant conflicts.
+	if len(duplicateIDs) > 0 {
+		if err := tx.Delete(&model.GroupItem{}, duplicateIDs).Error; err != nil {
+			return fmt.Errorf("failed to delete duplicate group items: %w", err)
+		}
 	}
 
-	for priority, requestedItem := range requested {
-		current, ok := existingByGrant[requestedItem.ChannelGrantID]
-		if !ok {
-			newItem := model.GroupItem{GroupID: groupID, ChannelGrantID: requestedItem.ChannelGrantID, Priority: priority + 1}
-			if err := tx.Create(&newItem).Error; err != nil {
-				return fmt.Errorf("failed to create group item: %w", err)
-			}
-			continue
+	seenModel := make(map[int]bool, len(requested))
+	seenGrant := make(map[int]bool, len(requested))
+	priority := 1
+	for _, requestedItem := range requested {
+		canonicalID, modelID, ok := canonicalGrantOf(requestedItem.ChannelGrantID)
+		targetGrantID := requestedItem.ChannelGrantID
+		if ok && canonicalID != 0 {
+			targetGrantID = canonicalID
 		}
-		if current.Priority != priority+1 {
-			if err := tx.Model(&model.GroupItem{}).Where("id = ?", current.ID).
-				Update("priority", priority+1).Error; err != nil {
-				return fmt.Errorf("failed to update group item: %w", err)
+		if modelID != 0 {
+			if seenModel[modelID] {
+				continue
+			}
+			seenModel[modelID] = true
+			if current, exists := existingByModel[modelID]; exists {
+				updates := map[string]any{}
+				if current.Priority != priority {
+					updates["priority"] = priority
+				}
+				if current.ChannelGrantID != targetGrantID {
+					updates["channel_grant_id"] = targetGrantID
+				}
+				if len(updates) > 0 {
+					if err := tx.Model(&model.GroupItem{}).Where("id = ?", current.ID).
+						Updates(updates).Error; err != nil {
+						return fmt.Errorf("failed to update group item: %w", err)
+					}
+				}
+				delete(existingByModel, modelID)
+				priority++
+				continue
+			}
+		} else {
+			if seenGrant[targetGrantID] {
+				continue
+			}
+			seenGrant[targetGrantID] = true
+			if current, exists := existingByGrant[targetGrantID]; exists {
+				if current.Priority != priority {
+					if err := tx.Model(&model.GroupItem{}).Where("id = ?", current.ID).
+						Update("priority", priority).Error; err != nil {
+						return fmt.Errorf("failed to update group item: %w", err)
+					}
+				}
+				delete(existingByGrant, targetGrantID)
+				priority++
+				continue
 			}
 		}
-		delete(existingByGrant, requestedItem.ChannelGrantID)
+
+		newItem := model.GroupItem{GroupID: groupID, ChannelGrantID: targetGrantID, Priority: priority}
+		if err := tx.Create(&newItem).Error; err != nil {
+			return fmt.Errorf("failed to create group item: %w", err)
+		}
+		priority++
 	}
 
-	deletedIDs := make([]int, 0, len(existingByGrant))
+	deletedIDs := make([]int, 0, len(existingByModel)+len(existingByGrant))
+	for _, item := range existingByModel {
+		deletedIDs = append(deletedIDs, item.ID)
+	}
 	for _, item := range existingByGrant {
 		deletedIDs = append(deletedIDs, item.ID)
 	}
@@ -380,27 +498,16 @@ func syncGroupItems(tx *gorm.DB, groupID int, requested []model.GroupItemInput) 
 	return nil
 }
 
-// GroupAddItems 把一批渠道授权**追加**到若干分组末尾, 不整体替换成员集合。
-//
-// 为什么必须单独有这条写路径: 广场"把模型加进配置"由前端用 GroupUpdate 的 items 整体替换来做,
-// 而整体替换要求调用方先持有准确的当前集合。广场的卡片数据来自 20 秒轮询的缓存, 用户在弹层里
-// 停留期间另一个会话(或另一个标签页)可能刚改过同一个分组 —— 此时前端算出的合并结果会漏掉那次
-// 新增, 提交后那条成员凭空消失, 且没有任何报错。改成后端"读出当前集合 → 追加 → 写回"后,
-// 并发写不再依赖调用方手里的旧快照, 两个会话各加各的, 结果都保留。
-//
-// 语义取舍:
-//   - 只追加不重排: 既有成员的顺序与优先级一律不动, 新成员按提交顺序接在末尾。
-//     重排属于分组页的编辑操作, 不该被"加一个模型"顺手改掉。
-//   - 已存在即跳过而非报错: 重复点击、两个标签页各提交一次都是正常操作, 报 409 只会让用户困惑。
-//   - 归属校验与准入校验复用同一套: 分组必须属于当前身份(管理员也改不了别人的分组),
-//     授权必须「已发布 + 已过审 + 已上架」, 与 GroupUpdate/GroupCreate 同一口径。
-//
-// 返回每个分组各自的 added/skipped 与追加后的完整分组, 供界面逐条展示结果。
+// GroupAddItems 把一批渠道模型**追加**到若干分组末尾, 不整体替换成员集合, 并按渠道模型去重。
 func GroupAddItems(req *model.GroupAddItemsRequest, scope model.Scope, ctx context.Context) ([]model.GroupAddItemsResult, error) {
-	// 先在事务外把准入校验做完: 授权不存在或不可售时直接失败, 不留下半写状态。
-	// 去重是必要的 —— 请求里重复给出同一个授权时, 追加两次会在事务里撞唯一索引。
-	grantIDs := make([]int, 0, len(req.ChannelGrantIDs))
+	type resolvedGrant struct {
+		submittedID int
+		canonicalID int
+		modelID     int
+	}
+	resolved := make([]resolvedGrant, 0, len(req.ChannelGrantIDs))
 	seenGrant := make(map[int]bool, len(req.ChannelGrantIDs))
+	seenModel := make(map[int]bool, len(req.ChannelGrantIDs))
 	for _, grantID := range req.ChannelGrantIDs {
 		if seenGrant[grantID] {
 			continue
@@ -409,7 +516,22 @@ func GroupAddItems(req *model.GroupAddItemsRequest, scope model.Scope, ctx conte
 		if err := validateGroupItemAccess(grantID, scope); err != nil {
 			return nil, err
 		}
-		grantIDs = append(grantIDs, grantID)
+		canonicalID, modelID, _ := canonicalGrantOf(grantID)
+		if modelID != 0 {
+			if seenModel[modelID] {
+				continue
+			}
+			seenModel[modelID] = true
+		}
+		targetGrantID := grantID
+		if canonicalID != 0 {
+			targetGrantID = canonicalID
+		}
+		resolved = append(resolved, resolvedGrant{
+			submittedID: grantID,
+			canonicalID: targetGrantID,
+			modelID:     modelID,
+		})
 	}
 
 	// 目标分组同样去重: 重复提交同一分组会在结果里出现两条自相矛盾的行。
@@ -433,8 +555,8 @@ func GroupAddItems(req *model.GroupAddItemsRequest, scope model.Scope, ctx conte
 
 		result := model.GroupAddItemsResult{
 			GroupID: groupID,
-			Added:   make([]int, 0, len(grantIDs)),
-			Skipped: make([]int, 0, len(grantIDs)),
+			Added:   make([]int, 0, len(resolved)),
+			Skipped: make([]int, 0, len(resolved)),
 		}
 		var group model.Group
 		err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -443,39 +565,49 @@ func GroupAddItems(req *model.GroupAddItemsRequest, scope model.Scope, ctx conte
 			if err := db.AcquireWriteLock(tx); err != nil {
 				return err
 			}
-			// 在事务内重新读当前成员, 而不是用缓存里的 oldGroup.Items:
-			// 缓存与本事务之间可能已经插入过一次并发追加, 用缓存算差集会漏成员(即本函数要解决的 bug)。
 			var existing []model.GroupItem
 			if err := tx.Where("group_id = ?", groupID).Find(&existing).Error; err != nil {
 				return fmt.Errorf("failed to load group items: %w", err)
 			}
 			hasGrant := make(map[int]bool, len(existing))
+			existingGrantIDs := make([]int, 0, len(existing))
 			maxPriority := 0
 			for _, item := range existing {
 				hasGrant[item.ChannelGrantID] = true
+				existingGrantIDs = append(existingGrantIDs, item.ChannelGrantID)
 				if item.Priority > maxPriority {
 					maxPriority = item.Priority
 				}
 			}
-			for _, grantID := range grantIDs {
-				if hasGrant[grantID] {
-					result.Skipped = append(result.Skipped, grantID)
+			hasModel := make(map[int]bool, len(existing))
+			if len(existingGrantIDs) > 0 {
+				var existingGrants []model.ChannelGrant
+				if err := tx.Where("id IN ?", existingGrantIDs).Find(&existingGrants).Error; err != nil {
+					return fmt.Errorf("failed to load group item grants: %w", err)
+				}
+				for _, g := range existingGrants {
+					hasModel[g.ChannelModelID] = true
+				}
+			}
+			for _, entry := range resolved {
+				if hasGrant[entry.submittedID] || hasGrant[entry.canonicalID] || (entry.modelID != 0 && hasModel[entry.modelID]) {
+					result.Skipped = append(result.Skipped, entry.submittedID)
 					continue
 				}
-				// 主键在自增: 同一事务内的两次 Create 各自拿到不同 ID, 无需客户端指定。
-				item := model.GroupItem{GroupID: groupID, ChannelGrantID: grantID, Priority: maxPriority + 1}
+				item := model.GroupItem{GroupID: groupID, ChannelGrantID: entry.canonicalID, Priority: maxPriority + 1}
 				if err := tx.Create(&item).Error; err != nil {
 					return fmt.Errorf("failed to create group item: %w", err)
 				}
 				maxPriority++
-				hasGrant[grantID] = true
-				result.Added = append(result.Added, grantID)
+				hasGrant[entry.canonicalID] = true
+				if entry.modelID != 0 {
+					hasModel[entry.modelID] = true
+				}
+				result.Added = append(result.Added, entry.canonicalID)
 			}
 			return tx.Preload("Items").First(&group, groupID).Error
 		})
 		if err != nil {
-			// 多分组提交时前面几个分组可能已经写成功: 返回已完成的那些, 让界面能如实展示"部分成功",
-			// 而不是整体失败后让用户重复提交(虽然本函数幂等, 但重复点击终究是坏体验)。
 			return results, fmt.Errorf("failed to add group items: %w", err)
 		}
 		sortGroupItems(group.Items)
@@ -565,28 +697,31 @@ func groupSnapshot(group model.Group, scope model.Scope) model.Group {
 		item.ChannelModelID = grant.ChannelModelID
 		item.ModelName = channelModel.Name
 		item.KeyName = channelKey.Name
-		// 多币种: 渠道模型可按 CNY/EUR 等报价, 而分组成员价格是选路(价格优先/评分)与
-		// reserveBalance 预扣的唯一来源。折算与上浮统一走 grantLedgerPrices(见 internal/op/grant_view.go),
-		// 否则一个 CNY 报价的成员会被当成比 USD 成员便宜约 7 倍, 既吃掉全部流量,
-		// 又按约 1/7 的价格预扣与结算。牌价不可用时价格清零并标记 FxMissing + Available=false,
-		// 选路跳过但界面仍列出并给出原因。
 		parts := grantParts{Channel: channel, ChannelKey: channelKey, ChannelModel: channelModel}
 		supplyPrice, mediaSupply, priceCurrency, userPrice, userMedia, fxOK := grantLedgerPrices(parts)
 		item.PriceCurrency = priceCurrency
 		item.FxMissing = !fxOK
 		item.SupplyPrice = supplyPrice
 		item.UserPrice = userPrice
-		// 媒体定价与形态; 文本模型上这两个字段为零值, 不影响现有 JSON 形状。
 		item.MediaSupply = mediaSupply
 		item.UserMedia = userMedia
 		item.Kind = channelModel.Kind
 		item.ContextLength = channelModel.ContextLength
 		item.MaxOutput = ModelReferenceGet(channelModel.Name).MaxOutput
-		// 展示名与可用性判定同候选口径(单点见 grant_view.go): 已发布渠道一律显示唯一编码(#1001)。
 		item.ChannelName = grantDisplayName(channel)
-		item.Available = grantAvailability(grant, parts, fxOK)
-		if !scope.Owns(channel.UserID) {
-			item.KeyName = ""
+		if pool, poolOK := channelModelPoolOf(grant.ChannelModelID); poolOK {
+			item.Protocols = pool.Protocols
+			item.KeyCount = pool.KeyCount
+			item.AvailableKeyCount = pool.AvailableKeyCount
+			item.Available = poolAvailability(pool, fxOK)
+			if pool.KeyCount > 1 || !scope.Owns(channel.UserID) {
+				item.KeyName = ""
+			}
+		} else {
+			item.Available = grantAvailability(grant, parts, fxOK)
+			if !scope.Owns(channel.UserID) {
+				item.KeyName = ""
+			}
 		}
 		items = append(items, item)
 	}

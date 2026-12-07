@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyFormState, fromChannel, toChannelConfig, toChannelDetail } from './state';
+import { emptyFormState, fromChannel, grantKey, inheritChannelGrantsForNewKey, toChannelConfig, toChannelDetail } from './state';
 import type { ChannelDetail, KeyRotationStrategy } from '@/api/channel';
 
 // 这一组守的是 key_rotation_strategy 在表单里的三个边界:
@@ -59,5 +59,27 @@ describe('key_rotation_strategy 的表单状态', () => {
         const state = { ...emptyFormState, key_rotation_strategy: 'random' as KeyRotationStrategy };
         expect(toChannelDetail(state, 0).key_rotation_strategy).toBe('random');
         expect(toChannelDetail(state, 7).key_rotation_strategy).toBe('random');
+    });
+
+    it('历史 grant_pool_roundrobin 归一为 roundrobin', () => {
+        const state = fromChannel(baseChannel({ key_rotation_strategy: 'grant_pool_roundrobin' }));
+        expect(state.key_rotation_strategy).toBe('roundrobin');
+        expect(toChannelConfig(state).key_rotation_strategy).toBe('roundrobin');
+    });
+
+    it('新增 Key 自动继承渠道已有模型授权（按协议位并集）', () => {
+        const existing = new Map<string, number>([
+            [grantKey('gpt-4o', 'key-1'), 1 << 1],
+            [grantKey('gpt-4o', 'key-2'), 1 << 2],
+            [grantKey('claude', 'key-1'), 1 << 3],
+        ]);
+        const next = inheritChannelGrantsForNewKey(
+            ['gpt-4o', 'claude'],
+            [{ name: 'key-1' }, { name: 'key-2' }],
+            existing,
+            'key-3',
+        );
+        expect(next.get(grantKey('gpt-4o', 'key-3'))).toBe((1 << 1) | (1 << 2));
+        expect(next.get(grantKey('claude', 'key-3'))).toBe(1 << 3);
     });
 });

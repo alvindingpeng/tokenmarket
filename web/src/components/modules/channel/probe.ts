@@ -50,10 +50,19 @@ export function useModelProbe() {
             }
             const models = [...state.models];
             const grants = new Map(state.grants);
+            const allKeys = state.keys.map((k) => k.name);
             for (const { name, protocols } of fetched) {
-                if (!models.includes(name)) models.push(name);
-                const mapKey = grantKey(name, keyName);
-                grants.set(mapKey, (grants.get(mapKey) ?? 0) | protocols);
+                const isNewModel = !models.includes(name);
+                if (isNewModel) {
+                    models.push(name);
+                    for (const kName of allKeys) {
+                        const mk = grantKey(name, kName);
+                        grants.set(mk, (grants.get(mk) ?? 0) | protocols);
+                    }
+                } else {
+                    const mapKey = grantKey(name, keyName);
+                    grants.set(mapKey, (grants.get(mapKey) ?? 0) | protocols);
+                }
             }
             setState({ ...state, models, grants });
             toast.success(t('modelRefreshSuccess', { count: fetched.length }));

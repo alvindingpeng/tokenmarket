@@ -19,6 +19,8 @@ export interface MarketChannelListing {
     channel_grant_id: number; // 加进自有分组时提交的就是它。
     channel_model_id: number;
     channel_code: string; // 形如 "#1001"。
+    key_count?: number;
+    available_key_count?: number;
     available: boolean;
     status_reason?: '' | 'fx_missing' | 'disabled' | 'key_disabled' | 'breaker' | 'unpriced';
     user_price: LLMPrice;

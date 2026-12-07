@@ -118,10 +118,14 @@ export interface GroupItem {
     channel_grant_id: number;
     priority: number;
     channel_id: number;
+    channel_key_id?: number;
+    channel_model_id?: number;
     channel_name: string;
     model_name: string;
     key_name: string;
-    protocols: number; // 该授权支持的 Protocol 位掩码。
+    key_count?: number;
+    available_key_count?: number;
+    protocols: number; // 该渠道模型支持的 Protocol 位掩码。
     available: boolean; // 为假表示该成员当前无法转发，但仍会列出以便移除。
     supply_price: LLMPrice; // 供货价（渠道商收入口径）。
     user_price: LLMPrice; // 上浮后的用户价；同名模型在不同发布渠道价格不同，逐成员展示。

@@ -245,7 +245,10 @@ func TestScoreRetryDuplicateKeysAndChannelQuota(t *testing.T) {
 			w := forwardRequest(llm.APIFormatOpenAIChatCompletion, env.userID, fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, env.group))
 			want := []string{first.ModelName, secondModel, last.ModelName}
 			if quota {
-				want = []string{first.ModelName, last.ModelName}
+				// GroupUpdate deduplicates first.ModelName into one channel-model pool covering both k1 and k2.
+				// When both keys fail 402 quota sequentially within that item, all keys on first.ChannelID
+				// are exhausted -> channel pauses -> secondModel is skipped -> last.ModelName is attempted.
+				want = []string{first.ModelName, first.ModelName, last.ModelName}
 			}
 			if strings.Join(attempted, ",") != strings.Join(want, ",") {
 				t.Fatalf("attempted %v want %v status %d body %s", attempted, want, w.Code, w.Body.String())

@@ -944,6 +944,8 @@
             "autoQualityRegistryHint": "Scores are registered per model and task. The model page provides a new capability editor; administrators can also use /api/v1/model/task-capability."
         },
         "memberPrice": "Read {input} / write {output} (m)",
+        "keyPoolCount": "{count} keys pooled",
+        "keyPoolPartial": "{available}/{total} keys ready",
         "modelPrice": "read {input} / write {output} / cache read {cacheRead} / cache write {cacheWrite} (m)",
         "ruleHint": "Set auto-add conditions for a single model: force it in, never add it, or override only some of the price / markup / include-exclude rules. Blank fields follow the global defaults in System settings. Conditions are evaluated per model when a channel auto-adds.",
         "rule": {
@@ -1022,7 +1024,8 @@
             "latency": "Latency",
             "noAvailable": "No channel available",
             "details": "Show channels",
-            "convertedFrom": "Listed in {currency}, converted"
+            "convertedFrom": "Listed in {currency}, converted",
+            "keyPool": "{count} Keys"
         },
         "cost": {
             "title": "Estimated cost",
@@ -1801,7 +1804,7 @@
             "geminiCredentialHint": "This channel requires credentials authorized with the Antigravity client. Old Gemini CLI credentials return 403 (missing scope).",
             "egressWeightHint": "Weight is only a tie-breaker: it decides the order when two egresses have exactly the same measured score (the higher one goes first). It does not split traffic by ratio.",
             "keyRotation": "Credential rotation",
-            "keyRotationHint": "Subscription channels support round-robin, random, and failover. Standard API channels can opt into rotating across keys granted for the same model and protocols on ordinary text requests. Use this with independent key quotas.",
+            "keyRotationHint": "Publishing and model groups operate per channel model, while internal relay requests automatically rotate across the model's available keys (round-robin, random, or failover) with automatic per-key failover.",
             "keyRotationGrantPool": "Round-robin across granted keys",
             "keyRotationRoundrobin": "Round-robin",
             "keyRotationRandom": "Random",

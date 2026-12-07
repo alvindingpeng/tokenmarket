@@ -12,6 +12,7 @@ import { IconButton } from '@/components/common/IconButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
+import { memberKey } from './utils';
 import { GroupEditor, type GroupEditorValues } from './Editor';
 import { canaryChanged } from './canary';
 import { compareContextOverrides } from './autoRouting';
@@ -77,13 +78,16 @@ export const GroupCard = memo(function GroupCard({
     // 不可用的成员同样列出: 否则用户看不到它的存在也就无法移除。
     const displayMembers = useMemo((): SelectedMember[] =>
         (group.items || []).map((item) => ({
-            id: String(item.channel_grant_id),
+            id: memberKey(item),
             channel_grant_id: item.channel_grant_id,
+            channel_model_id: item.channel_model_id,
             name: item.model_name,
             enabled: item.available,
             channel_id: item.channel_id,
             channel_name: item.channel_name,
             key_name: item.key_name,
+            key_count: item.key_count,
+            available_key_count: item.available_key_count,
             protocols: item.protocols,
             context_length: item.context_length,
             max_output: item.max_output,
