@@ -97,6 +97,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.EmailCode{},
 		&model.Channel{},
 		&model.ChannelKey{},
+		&model.ChannelKeyUsageBucket{},
 		&model.ChannelModel{},
 		&model.ChannelGrant{},
 		&model.Group{},

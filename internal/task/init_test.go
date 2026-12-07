@@ -225,6 +225,7 @@ func TestTaskNamesAndDefinitionsInSync(t *testing.T) {
 		TaskAccountTokenRefresh,
 		TaskWithdrawApproveTimeout,
 		TaskRechargeExpire,
+		TaskChannelBalanceProbe,
 	}
 
 	tasksMu.Lock()

@@ -1,4 +1,11 @@
-import type { ChannelDetail, ChannelKey, KeyRotationStrategy } from '@/api/channel';
+import type {
+    BalanceProbePreset,
+    ChannelDetail,
+    ChannelKey,
+    KeyRotationStrategy,
+    QuotaUnit,
+    QuotaWindow,
+} from '@/api/channel';
 
 // ChannelFormState 是渠道表单的全部可编辑内容。
 // 全按名称组织而不存主键: 后端凭据与模型都按名称匹配增删改, 而新建渠道和新加模型时主键尚不存在。
@@ -39,6 +46,25 @@ export type ChannelFormState = {
         api_secret: string;
         domain: string;
         enabled: boolean;
+        priority?: number;
+        // Per-key subscription quota guard configuration.
+        quota_unit?: QuotaUnit;
+        quota_window?: QuotaWindow;
+        quota_limit?: number;
+        quota_guard_percent?: number;
+        quota_used_offset?: number;
+        quota_anchor_at?: string | null;
+        quota_strict?: boolean;
+        quota_secondary_window?: QuotaWindow;
+        quota_secondary_limit?: number;
+        quota_secondary_used_offset?: number;
+        // Read-only runtime probed balance fields.
+        probed_balance?: number | null;
+        probed_limit?: number | null;
+        probed_used?: number | null;
+        probed_currency?: string;
+        probed_at?: string | null;
+        probed_error?: string;
         // 以下字段只用于界面展示, 提交时不带。
         //
         // 为什么留在表单状态里: 凭据列表要显示"这是哪个平台、到期没有", 而这份数据是
@@ -75,6 +101,13 @@ export type ChannelFormState = {
      * —— 三选一的选择器比"三选一 + 一个未设置"更少歧义。
      */
     key_rotation_strategy: KeyRotationStrategy;
+    balance_probe_preset: BalanceProbePreset;
+    balance_probe_url: string;
+    balance_probe_path: string;
+    balance_probe_limit_path: string;
+    balance_probe_used_path: string;
+    balance_probe_scale: number;
+    balance_probe_interval_minutes: number;
 };
 
 // grantKey 生成授权在状态里的键; 分隔符取 \0, 模型名与凭据名都不会含它。
@@ -84,10 +117,10 @@ export function grantKey(modelName: string, keyName: string) {
 
 /**
  * normalizeKeyRotationStrategy 将历史 legacy 值 grant_pool_roundrobin 归一为 roundrobin，
- * 使所有通道在界面上统一呈现三种轮询策略（默认即对各型号下多 Key 自动轮询）。
+ * 保留 roundrobin / random / failover / quota_balance 四种策略。
  */
 export function normalizeKeyRotationStrategy(strategy?: KeyRotationStrategy): KeyRotationStrategy {
-    if (strategy === 'random' || strategy === 'failover') {
+    if (strategy === 'random' || strategy === 'failover' || strategy === 'quota_balance') {
         return strategy;
     }
     return 'roundrobin';
@@ -146,6 +179,13 @@ export const emptyFormState: ChannelFormState = {
     markup_ratio: '',
     // 默认值与后端列默认值一致: 界面首开看到的就是"实际会生效的那个", 不是空。
     key_rotation_strategy: 'roundrobin',
+    balance_probe_preset: '',
+    balance_probe_url: '',
+    balance_probe_path: '',
+    balance_probe_limit_path: '',
+    balance_probe_used_path: '',
+    balance_probe_scale: 0,
+    balance_probe_interval_minutes: 0,
 };
 
 // fromChannel 把渠道完整配置还原为表单状态; 授权读写都按名称, 直接建索引即可。
@@ -167,10 +207,30 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         openai_video_base_path: channel.openai_video_base_path ?? '/v1',
         gemini_project: channel.gemini_project ?? '',
         // 讯飞三项读侧可能缺省, 归一为空串: 表单里处处少判一次 undefined。
-        keys: channel.keys.map(({ name, key, enabled, app_id, api_secret, domain,
+        keys: channel.keys.map(({ name, key, enabled, priority, app_id, api_secret, domain,
+            quota_unit, quota_window, quota_limit, quota_guard_percent, quota_used_offset,
+            quota_anchor_at, quota_strict, quota_secondary_window, quota_secondary_limit, quota_secondary_used_offset,
+            probed_balance, probed_limit, probed_used, probed_currency, probed_at, probed_error,
             account_kind, account_platform, account_email, token_expires_at, token_refresh_at, disabled_until }) => ({
             name, savedName: name, key, enabled,
+            priority: priority ?? 0,
             app_id: app_id ?? '', api_secret: api_secret ?? '', domain: domain ?? '',
+            quota_unit: quota_unit ?? 'usd',
+            quota_window: quota_window ?? '5h',
+            quota_limit: quota_limit ?? 0,
+            quota_guard_percent: quota_guard_percent && quota_guard_percent > 0 ? quota_guard_percent : 95,
+            quota_used_offset: quota_used_offset ?? 0,
+            quota_anchor_at: quota_anchor_at ?? null,
+            quota_strict: quota_strict ?? true,
+            quota_secondary_window: quota_secondary_window ?? '',
+            quota_secondary_limit: quota_secondary_limit ?? 0,
+            quota_secondary_used_offset: quota_secondary_used_offset ?? 0,
+            probed_balance,
+            probed_limit,
+            probed_used,
+            probed_currency,
+            probed_at,
+            probed_error,
             // 账号元数据原样带过来供列表展示(见 ChannelFormState.keys 的说明)。
             account_kind, account_platform, account_email, token_expires_at, token_refresh_at, disabled_until,
         })),
@@ -187,6 +247,13 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         markup_ratio: channel.markup_ratio !== undefined && channel.markup_ratio >= 0 ? String(channel.markup_ratio) : '',
         // 读侧缺省时回落到 roundrobin，兼容历史 grant_pool_roundrobin 亦归一为 roundrobin。
         key_rotation_strategy: normalizeKeyRotationStrategy(channel.key_rotation_strategy),
+        balance_probe_preset: channel.balance_probe_preset ?? '',
+        balance_probe_url: channel.balance_probe_url ?? '',
+        balance_probe_path: channel.balance_probe_path ?? '',
+        balance_probe_limit_path: channel.balance_probe_limit_path ?? '',
+        balance_probe_used_path: channel.balance_probe_used_path ?? '',
+        balance_probe_scale: channel.balance_probe_scale ?? 0,
+        balance_probe_interval_minutes: channel.balance_probe_interval_minutes ?? 0,
     };
 }
 
@@ -227,6 +294,13 @@ export function toChannelConfig(state: ChannelFormState) {
         // 落库侧由 channelConfigUpdateColumns 从 model.ChannelConfig 的 schema 派生列集合保证,
         // 不再手抄白名单 —— 手抄漏一列既不报错也不回滚, 表现为"保存成功但这一项不生效"。
         key_rotation_strategy: state.key_rotation_strategy,
+        balance_probe_preset: state.balance_probe_preset,
+        balance_probe_url: state.balance_probe_url.trim(),
+        balance_probe_path: state.balance_probe_path.trim(),
+        balance_probe_limit_path: state.balance_probe_limit_path.trim(),
+        balance_probe_used_path: state.balance_probe_used_path.trim(),
+        balance_probe_scale: state.balance_probe_scale,
+        balance_probe_interval_minutes: state.balance_probe_interval_minutes,
     };
 }
 
@@ -239,9 +313,23 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
         id,
         gemini_project: state.gemini_project?.trim() || undefined,
         // 讯飞三项写侧恒带, 与读侧的可能缺省相反: 后端整体替换凭据, 少带一项会被当作清空。
-        keys: state.keys.map(({ name, key, enabled, app_id, api_secret, domain }) => ({
-            name: name.trim(), key: key.trim(), enabled,
+        keys: state.keys.map(({
+            name, key, enabled, priority, app_id, api_secret, domain,
+            quota_unit, quota_window, quota_limit, quota_guard_percent, quota_used_offset,
+            quota_anchor_at, quota_strict, quota_secondary_window, quota_secondary_limit, quota_secondary_used_offset,
+        }) => ({
+            name: name.trim(), key: key.trim(), enabled, priority: priority ?? 0,
             app_id: app_id.trim(), api_secret: api_secret.trim(), domain: domain.trim(),
+            quota_unit,
+            quota_window,
+            quota_limit,
+            quota_guard_percent,
+            quota_used_offset,
+            quota_anchor_at,
+            quota_strict,
+            quota_secondary_window,
+            quota_secondary_limit,
+            quota_secondary_used_offset,
         })),
         // 出口不带主键提交: 后端按名称匹配, 主键由它自己维护, 换 ID 会让历史成绩对不上。
         egresses: state.egresses.map(({ name, kind, url, region, weight, enabled }) => ({

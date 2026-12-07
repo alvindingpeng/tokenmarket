@@ -34,4 +34,5 @@ const (
 	TaskAccountTokenRefresh     = "account_token_refresh"      // 刷新导入的上游账号令牌(仅 oauth 类; cookie 类无续期能力)。
 	TaskWithdrawApproveTimeout  = "withdraw_approve_timeout"   // 撤销审批通过后超时仍未打款的提现单(解冻回可提)。
 	TaskRechargeExpire          = "recharge_expire"            // 关闭超时未支付的充值单, 不再只靠下单/列表时懒执行。
+	TaskChannelBalanceProbe     = "channel_balance_probe"      // 定时主动探测兼容渠道的上游 Key 余额。
 )

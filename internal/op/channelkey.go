@@ -4,14 +4,16 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
 )
 
 func AvailableChannelKeys(channelID int) []model.ChannelKey {
+	now := time.Now()
 	keys := ChannelKeysByChannel(channelID)
 	keys = slices.DeleteFunc(keys, func(key model.ChannelKey) bool {
-		return !key.Enabled || isCircuitBroken(key.DisabledUntil)
+		return !key.Enabled || isCircuitBroken(key.DisabledUntil) || IsChannelKeyQuotaExhausted(key, now)
 	})
 	slices.SortFunc(keys, func(left, right model.ChannelKey) int {
 		if order := cmp.Compare(left.Priority, right.Priority); order != 0 {

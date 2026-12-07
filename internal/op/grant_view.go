@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
 )
@@ -84,6 +85,7 @@ func channelModelPoolOf(channelModelID int) (channelModelPool, bool) {
 		return channelModelPool{}, false
 	}
 
+	now := time.Now()
 	var keyCount, availableCount int
 	hasEnabled := false
 	if channel.Dialect.Subscribable() {
@@ -91,7 +93,7 @@ func channelModelPoolOf(channelModelID int) (channelModelPool, bool) {
 			keyCount++
 			if key.Enabled {
 				hasEnabled = true
-				if !isCircuitBroken(key.DisabledUntil) {
+				if !isCircuitBroken(key.DisabledUntil) && !IsChannelKeyQuotaExhausted(key, now) {
 					availableCount++
 				}
 			}
@@ -101,7 +103,7 @@ func channelModelPoolOf(channelModelID int) (channelModelPool, bool) {
 			keyCount++
 			if key.Enabled {
 				hasEnabled = true
-				if !isCircuitBroken(key.DisabledUntil) {
+				if !isCircuitBroken(key.DisabledUntil) && !IsChannelKeyQuotaExhausted(key, now) {
 					availableCount++
 				}
 			}
@@ -143,7 +145,7 @@ func grantKeyAvailable(grant model.ChannelGrant, parts grantParts) bool {
 	if pool, ok := channelModelPoolOf(grant.ChannelModelID); ok {
 		return pool.AvailableKeyCount > 0
 	}
-	return parts.ChannelKey.Enabled && !isCircuitBroken(parts.ChannelKey.DisabledUntil)
+	return parts.ChannelKey.Enabled && !isCircuitBroken(parts.ChannelKey.DisabledUntil) && !IsChannelKeyQuotaExhausted(parts.ChannelKey, time.Now())
 }
 
 // grantDisplayName 返回授权的渠道展示名: 已发布渠道一律显示发布唯一编码(#1001 形式),

@@ -807,7 +807,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			statefulResponses := isStatefulResponsesRequest(raw.Body, requestProtocol)
 			channelKey := grant.ChannelKey
 			effectiveGrant := grant
-			pooled := !usingStandby && (!statefulResponses || channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())))
+			pooled := !usingStandby && (!statefulResponses || channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())) || op.IsChannelKeyQuotaExhausted(*channelKey, time.Now()))
 			var skippedKeys map[int]bool
 			var keyRetryError error
 			pickKey := func(allowProbe bool) (*model.ChannelKey, model.ChannelGrant) {
@@ -835,7 +835,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					}
 					continue
 				}
-			} else if channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())) {
+			} else if channelKey == nil || !channelKey.Enabled || (channelKey.DisabledUntil != nil && channelKey.DisabledUntil.After(time.Now())) || op.IsChannelKeyQuotaExhausted(*channelKey, time.Now()) {
 				releaseRouteProbe(group, item.ID)
 				if !waitAvailable() {
 					return
@@ -1103,10 +1103,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					}
 					continue
 				}
+				rateHint := parseUpstreamRateHeaders(extractErrorHeaders(err), time.Now())
 				if dispatched && keyScoped && (class == ErrorClassAuth || class == ErrorClassQuota || class == ErrorClassRate) {
-					if class == ErrorClassRate {
-						limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
-					} else {
+					switch class {
+					case ErrorClassRate:
+						if rateHint.RetryAfter > 0 {
+							limiter.MarkBlockedFor(forcedScopes, rateHint.RetryAfter)
+						} else {
+							limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
+						}
+					case ErrorClassQuota:
+						op.RecordChannelKeyErrorUntil(channelKey.ID, string(class), rateHint.ResetAt)
+					default:
 						op.RecordChannelKeyError(channelKey.ID, string(class))
 					}
 					if alternate, altGrant := nextKey(); alternate != nil {
@@ -1139,7 +1147,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					releaseRouteProbe(group, item.ID)
 					upstreamReservation.Settle(0, 0, true)
 					if !keyScoped || !dispatched {
-						limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
+						if rateHint.RetryAfter > 0 {
+							limiter.MarkBlockedFor(forcedScopes, rateHint.RetryAfter)
+						} else {
+							limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
+						}
 					}
 					cancelRound()
 					if usingStandby || mediaOneShot || c.Writer.Written() {
@@ -1336,6 +1348,15 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				// 少了这一步, 触顶成员虽被允许做探测请求, 探测成功后标记仍在,
 				// 后续请求会继续被判为触顶直到窗口重置 —— 探测就失去了意义。
 				limiter.ClearBlocked(forcedScopes)
+				if keyScoped && result != nil {
+					if hint := parseUpstreamRateHeaders(result.upstreamHeaders, time.Now()); hint.Exhausted {
+						cool := hint.RetryAfter
+						if cool <= 0 {
+							cool = 30 * time.Second
+						}
+						limiter.MarkBlockedFor(forcedScopes, cool)
+					}
+				}
 				// 成功请求重置 Key 错误计数
 				if channelKey != nil {
 					op.ResetChannelKeyErrors(channelKey.ID, roundStartedAt)
@@ -1522,7 +1543,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					switch class {
 					case ErrorClassRate:
 						releaseRouteProbe(group, item.ID)
-						limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
+						if hint := parseUpstreamRateHeaders(extractErrorHeaders(err), time.Now()); hint.RetryAfter > 0 {
+							limiter.MarkBlockedFor(forcedScopes, hint.RetryAfter)
+						} else {
+							limiter.MarkBlocked(forcedScopes, upEstIn, upEstOut)
+						}
 					case ErrorClassClient, ErrorClassContext, ErrorClassPolicy:
 						releaseRouteProbe(group, item.ID)
 					default:
@@ -1532,7 +1557,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 							recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, roundWaitTime, false)
 							if class == ErrorClassQuota {
 								if keyScoped {
-									op.RecordChannelKeyError(channelKey.ID, string(class))
+									hint := parseUpstreamRateHeaders(extractErrorHeaders(err), time.Now())
+									op.RecordChannelKeyErrorUntil(channelKey.ID, string(class), hint.ResetAt)
 									if !channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0 {
 										op.RecordChannelQuotaError(channel.ID)
 									}

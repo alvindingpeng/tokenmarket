@@ -58,19 +58,26 @@ type bucket struct {
 // Limiter 进程内固定窗口限流器: 按 60 秒窗口计量请求数与 token 数, 预留后按真实用量结算。
 // 多实例部署时以同一接口换成共享存储实现即可, 调用方无需改动。
 type Limiter struct {
-	mu      sync.Mutex
-	buckets map[string]*bucket
-	active  map[string]int64   // 不依赖分钟窗口的活跃请求/流数。
-	policy  func(Scope) Limits // 策略解析: 返回该范围生效的限流值。
-	ops     int
-	sweeper bool
-	now     func() time.Time
-	resolve func(Scope) []Scope
+	mu          sync.Mutex
+	buckets     map[string]*bucket
+	active      map[string]int64     // 不依赖分钟窗口的活跃请求/流数。
+	forcedUntil map[string]time.Time // Explicit upstream Retry-After / reset cooldown deadlines by activeKey.
+	policy      func(Scope) Limits   // 策略解析: 返回该范围生效的限流值。
+	ops         int
+	sweeper     bool
+	now         func() time.Time
+	resolve     func(Scope) []Scope
 }
 
 // New 创建限流器; policy 为策略解析函数(越具体越优先的语义由实现方保证)。
 func New(policy func(Scope) Limits) *Limiter {
-	return &Limiter{buckets: make(map[string]*bucket), active: make(map[string]int64), policy: policy, now: time.Now}
+	return &Limiter{
+		buckets:     make(map[string]*bucket),
+		active:      make(map[string]int64),
+		forcedUntil: make(map[string]time.Time),
+		policy:      policy,
+		now:         time.Now,
+	}
 }
 
 // NewResolved uses canonical scopes so global policies share counters across models.
@@ -175,6 +182,15 @@ func (l *Limiter) reserveInternal(scopes []Scope, estInput, estOutput int64, ski
 	entries := make([]entry, 0, len(scopes))
 	for _, scope := range scopes {
 		limits := l.policy(scope)
+		if until, ok := l.forcedUntil[l.activeKey(scope)]; ok {
+			if until.After(now) {
+				if !skipForced {
+					return Decision{RetryAfter: until.Sub(now), BlockedScope: scope}
+				}
+			} else {
+				delete(l.forcedUntil, l.activeKey(scope))
+			}
+		}
 		b := l.bucketLocked(scope, window)
 		if b.forced && !skipForced {
 			return Decision{RetryAfter: windowEnd(window, now), BlockedScope: scope}
@@ -274,7 +290,15 @@ func (l *Limiter) ForcedBlocked(scope Scope) bool {
 func (l *Limiter) forcedBlocked(scope Scope) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	window := l.now().Unix() / windowSeconds
+	now := l.now()
+	ak := l.activeKey(scope)
+	if until, ok := l.forcedUntil[ak]; ok {
+		if until.After(now) {
+			return true
+		}
+		delete(l.forcedUntil, ak)
+	}
+	window := now.Unix() / windowSeconds
 	b := l.buckets[l.key(scope, window)]
 	return b != nil && b.forced
 }
@@ -283,10 +307,17 @@ func (l *Limiter) blocked(scope Scope) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	ak := l.activeKey(scope)
+	if until, ok := l.forcedUntil[ak]; ok {
+		if until.After(now) {
+			return true
+		}
+		delete(l.forcedUntil, ak)
+	}
 	window := now.Unix() / windowSeconds
 	b := l.buckets[l.key(scope, window)]
 	limits := l.policy(scope)
-	if limits.Concurrent > 0 && l.active[l.activeKey(scope)] >= limits.Concurrent {
+	if limits.Concurrent > 0 && l.active[ak] >= limits.Concurrent {
 		return true
 	}
 	if b == nil {
@@ -318,6 +349,25 @@ func (l *Limiter) MarkBlocked(scopes []Scope, estInput, estOutput int64) {
 	}
 }
 
+// MarkBlockedFor blocks scopes until now+d based on an explicit upstream Retry-After / reset header.
+func (l *Limiter) MarkBlockedFor(scopes []Scope, d time.Duration) {
+	if d <= 0 {
+		l.MarkBlocked(scopes, 0, 0)
+		return
+	}
+	scopes = l.scopes(scopes)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	until := now.Add(d)
+	for _, scope := range scopes {
+		ak := l.activeKey(scope)
+		if existing, ok := l.forcedUntil[ak]; !ok || until.After(existing) {
+			l.forcedUntil[ak] = until
+		}
+	}
+}
+
 // ClearBlocked 撤销某范围在本窗口的上游 429 触顶标记。
 //
 // 存在的理由: 触发标记的是一次 429 的**单点观测**, 它可能来自上游瞬时抖动,
@@ -330,6 +380,7 @@ func (l *Limiter) ClearBlocked(scopes []Scope) {
 	defer l.mu.Unlock()
 	window := l.now().Unix() / windowSeconds
 	for _, scope := range scopes {
+		delete(l.forcedUntil, l.activeKey(scope))
 		if b := l.buckets[l.key(scope, window)]; b != nil {
 			b.forced = false
 		}
@@ -371,10 +422,16 @@ func (l *Limiter) sweepLocked() {
 	if l.ops%1024 != 0 {
 		return
 	}
-	current := l.now().Unix() / windowSeconds
+	now := l.now()
+	current := now.Unix() / windowSeconds
 	for key, b := range l.buckets {
 		if b.window < current-1 {
 			delete(l.buckets, key)
+		}
+	}
+	for ak, until := range l.forcedUntil {
+		if !until.After(now) {
+			delete(l.forcedUntil, ak)
 		}
 	}
 }

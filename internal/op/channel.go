@@ -506,6 +506,35 @@ func normalizeChannelConfig(ctx context.Context, config model.ChannelConfig) (mo
 	config.ChannelProxy = strings.TrimSpace(config.ChannelProxy)
 	config.ParamOverride = strings.TrimSpace(config.ParamOverride)
 	config.MatchRegex = strings.TrimSpace(config.MatchRegex)
+	config.BalanceProbePreset = strings.TrimSpace(config.BalanceProbePreset)
+	config.BalanceProbeURL = strings.TrimSpace(config.BalanceProbeURL)
+	config.BalanceProbePath = strings.TrimSpace(config.BalanceProbePath)
+	config.BalanceProbeLimitPath = strings.TrimSpace(config.BalanceProbeLimitPath)
+	config.BalanceProbeUsedPath = strings.TrimSpace(config.BalanceProbeUsedPath)
+	if !validBalanceProbePreset(config.BalanceProbePreset) {
+		return config, fmt.Errorf("channel %s: unsupported balance probe preset %q", config.Name, config.BalanceProbePreset)
+	}
+	if config.BalanceProbeScale < 0 {
+		return config, fmt.Errorf("channel %s: balance_probe_scale cannot be negative", config.Name)
+	}
+	if config.BalanceProbeIntervalMinutes < 0 {
+		config.BalanceProbeIntervalMinutes = 0
+	} else if config.BalanceProbeIntervalMinutes > 0 && config.BalanceProbeIntervalMinutes < 5 {
+		config.BalanceProbeIntervalMinutes = 5
+	}
+	if config.BalanceProbePreset == model.BalanceProbeCustom {
+		if config.BalanceProbeURL == "" {
+			return config, fmt.Errorf("channel %s: balance_probe_url is required for custom probe preset", config.Name)
+		}
+		if config.BalanceProbePath == "" {
+			return config, fmt.Errorf("channel %s: balance_probe_path is required for custom probe preset", config.Name)
+		}
+	}
+	if config.BalanceProbeURL != "" {
+		if err := netguard.CheckURL(ctx, config.BalanceProbeURL, AllowPrivateUpstream()); err != nil {
+			return config, fmt.Errorf("channel %s balance probe url: %w", config.Name, err)
+		}
+	}
 	// SSRF 防护: 上游地址与渠道专用代理都不得指向私网(环回/内网/链路本地)。
 	// 校验放在保存入口而非拨号时才拦: 错误配置当场报错, 管理员能立刻知道是哪一项被拒。
 	// 管理员自建内网上游(本地 vLLM 等)可显式打开 allow_private_upstream 放行。
@@ -552,6 +581,25 @@ func normalizeChannelDetail(ctx context.Context, detail *model.ChannelDetail) er
 		}
 		// 凭据两端的空白会被原样拼进认证 Header, 一并去掉。
 		detail.Keys[i].Key = strings.TrimSpace(detail.Keys[i].Key)
+		detail.Keys[i].QuotaUnit = strings.TrimSpace(detail.Keys[i].QuotaUnit)
+		detail.Keys[i].QuotaWindow = strings.TrimSpace(detail.Keys[i].QuotaWindow)
+		detail.Keys[i].QuotaSecondaryWindow = strings.TrimSpace(detail.Keys[i].QuotaSecondaryWindow)
+		if !validQuotaUnit(detail.Keys[i].QuotaUnit) {
+			return fmt.Errorf("channel key %s: unsupported quota_unit %q", detail.Keys[i].Name, detail.Keys[i].QuotaUnit)
+		}
+		if !validQuotaWindow(detail.Keys[i].QuotaWindow) {
+			return fmt.Errorf("channel key %s: unsupported quota_window %q", detail.Keys[i].Name, detail.Keys[i].QuotaWindow)
+		}
+		if !validQuotaWindow(detail.Keys[i].QuotaSecondaryWindow) {
+			return fmt.Errorf("channel key %s: unsupported quota_secondary_window %q", detail.Keys[i].Name, detail.Keys[i].QuotaSecondaryWindow)
+		}
+		if detail.Keys[i].QuotaLimit < 0 || detail.Keys[i].QuotaSecondaryLimit < 0 ||
+			detail.Keys[i].QuotaUsedOffset < 0 || detail.Keys[i].QuotaSecondaryUsedOffset < 0 {
+			return fmt.Errorf("channel key %s: quota amounts cannot be negative", detail.Keys[i].Name)
+		}
+		if detail.Keys[i].QuotaGuardPercent < 0 || detail.Keys[i].QuotaGuardPercent > 100 {
+			return fmt.Errorf("channel key %s: quota_guard_percent must be between 0 and 100", detail.Keys[i].Name)
+		}
 	}
 	for i := range detail.Models {
 		detail.Models[i] = strings.TrimSpace(detail.Models[i])
@@ -608,6 +656,9 @@ func syncChannelChildren(tx *gorm.DB, channelID int, detail *model.ChannelDetail
 	if len(deletedKeyIDs) > 0 {
 		if err := tx.Delete(&model.ChannelKey{}, deletedKeyIDs).Error; err != nil {
 			return fmt.Errorf("failed to delete channel keys: %w", err)
+		}
+		if err := tx.Where("channel_key_id IN ?", deletedKeyIDs).Delete(&model.ChannelKeyUsageBucket{}).Error; err != nil {
+			return fmt.Errorf("failed to delete channel key usage buckets: %w", err)
 		}
 	}
 	return nil
@@ -717,14 +768,17 @@ func ChannelDel(id int, scope model.Scope, ctx context.Context) error {
 	delete(channelStatsNeedUpdate, id)
 	channelStatsNeedUpdateLock.Unlock()
 
+	deletedKeyIDs := make([]int, 0)
 	channelKeyStatsNeedUpdateLock.Lock()
 	for _, channelKey := range channelKeyCache.GetAll() {
 		if channelKey.ChannelID == id {
 			channelKeyCache.Del(channelKey.ID)
 			delete(channelKeyStatsNeedUpdate, channelKey.ID)
+			deletedKeyIDs = append(deletedKeyIDs, channelKey.ID)
 		}
 	}
 	channelKeyStatsNeedUpdateLock.Unlock()
+	purgeChannelKeyUsageDB(ctx, deletedKeyIDs)
 
 	channelModelStatsNeedUpdateLock.Lock()
 	for _, channelModel := range channelModelCache.GetAll() {
@@ -1187,12 +1241,15 @@ func reloadChannelChildren(ctx context.Context, channelID int) error {
 		}
 		channelKeyCache.Set(channelKey.ID, channelKey)
 	}
+	removedKeyIDs := make([]int, 0)
 	for _, cached := range channelKeyCache.GetAll() {
 		if _, live := liveKeys[cached.ID]; cached.ChannelID == channelID && !live {
 			channelKeyCache.Del(cached.ID)
+			removedKeyIDs = append(removedKeyIDs, cached.ID)
 		}
 	}
 	channelKeyStatsNeedUpdateLock.Unlock()
+	purgeChannelKeyUsageMemory(removedKeyIDs)
 
 	channelModelStatsNeedUpdateLock.Lock()
 	liveModels := make(map[int]struct{}, len(channelModels))
@@ -1413,20 +1470,50 @@ func syncChannelKeysUpsert(tx *gorm.DB, channelID int, requested []model.Channel
 			if IsMaskedChannelSecret(apiSecret) {
 				apiSecret = current.APISecret
 			}
-			if current.Key != key || current.AppID != requestedKey.AppID || current.APISecret != apiSecret || current.Domain != requestedKey.Domain || current.Enabled != requestedKey.Enabled {
+			if current.Key != key || current.AppID != requestedKey.AppID || current.APISecret != apiSecret || current.Domain != requestedKey.Domain || current.Enabled != requestedKey.Enabled ||
+				current.Priority != requestedKey.Priority || keyQuotaConfigChanged(current.ChannelKeyConfig, requestedKey) {
+				anchorAt := resolveUpdatedQuotaAnchor(current.ChannelKeyConfig, requestedKey, time.Now())
 				// map 更新绕过字段序列化器, key 列密文由 gorm 回调按归属绑定生成, Model 必须带上
 				// (channel_id, name) 身份: 回调推不出归属会 fail closed 拒绝写入。
 				identity := model.ChannelKey{ID: current.ID, ChannelID: current.ChannelID,
 					ChannelKeyConfig: model.ChannelKeyConfig{Name: current.Name}}
 				if err := tx.Model(&identity).Where("id = ?", current.ID).
-					Updates(map[string]any{"key": key, "app_id": requestedKey.AppID, "api_secret": apiSecret, "domain": requestedKey.Domain, "enabled": requestedKey.Enabled}).Error; err != nil {
+					Updates(map[string]any{
+						"key":                         key,
+						"app_id":                      requestedKey.AppID,
+						"api_secret":                  apiSecret,
+						"domain":                      requestedKey.Domain,
+						"enabled":                     requestedKey.Enabled,
+						"priority":                    requestedKey.Priority,
+						"quota_unit":                  requestedKey.QuotaUnit,
+						"quota_window":                requestedKey.QuotaWindow,
+						"quota_limit":                 requestedKey.QuotaLimit,
+						"quota_guard_percent":         requestedKey.QuotaGuardPercent,
+						"quota_used_offset":           requestedKey.QuotaUsedOffset,
+						"quota_anchor_at":             anchorAt,
+						"quota_strict":                requestedKey.QuotaStrict,
+						"quota_secondary_window":      requestedKey.QuotaSecondaryWindow,
+						"quota_secondary_limit":       requestedKey.QuotaSecondaryLimit,
+						"quota_secondary_used_offset": requestedKey.QuotaSecondaryUsedOffset,
+					}).Error; err != nil {
 					return nil, fmt.Errorf("failed to update channel key: %w", err)
 				}
 			}
 			delete(existingByName, requestedKey.Name)
 			continue
 		}
-		newKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: requestedKey}
+		sanitized := requestedKey
+		sanitized.ProbedBalance = nil
+		sanitized.ProbedLimit = nil
+		sanitized.ProbedUsed = nil
+		sanitized.ProbedCurrency = ""
+		sanitized.ProbedAt = nil
+		sanitized.ProbedError = ""
+		if sanitized.QuotaAnchorAt == nil && (sanitized.QuotaUsedOffset > 0 || sanitized.QuotaSecondaryUsedOffset > 0) {
+			now := time.Now()
+			sanitized.QuotaAnchorAt = &now
+		}
+		newKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: sanitized}
 		if err := tx.Create(&newKey).Error; err != nil {
 			return nil, fmt.Errorf("failed to create channel key: %w", err)
 		}
@@ -1856,8 +1943,18 @@ func SelectChannelKey(channelID int, strategy string) (*model.ChannelKey, error)
 	if len(keys) == 0 {
 		return nil, fmt.Errorf("no available keys for channel %d", channelID)
 	}
+	now := time.Now()
+	filtered := make([]model.ChannelKey, 0, len(keys))
+	for _, key := range keys {
+		if !IsChannelKeyQuotaExhausted(key, now) {
+			filtered = append(filtered, key)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("all keys for channel %d reached quota limit", channelID)
+	}
 
-	return PickChannelKey(channelID, strategy, keys), nil
+	return PickChannelKey(channelID, strategy, filtered), nil
 }
 
 func PickChannelKey(channelID int, strategy string, keys []model.ChannelKey) *model.ChannelKey {
@@ -1878,6 +1975,9 @@ func PickChannelKeyForModel(channelID, modelID int, strategy string, keys []mode
 		idx := mathrand.Intn(len(keys))
 		return &keys[idx]
 
+	case model.KeyRotationQuotaBalance:
+		return pickQuotaBalancedKey(channelID, modelID, keys)
+
 	case "roundrobin", model.KeyRotationGrantPool:
 		fallthrough
 	default:
@@ -1889,9 +1989,79 @@ func PickChannelKeyForModel(channelID, modelID int, strategy string, keys []mode
 	}
 }
 
+// pickQuotaBalancedKey picks among keys with the highest remaining quota ratio,
+// alternating via round-robin across keys within a 2% tie band.
+func pickQuotaBalancedKey(channelID, modelID int, keys []model.ChannelKey) *model.ChannelKey {
+	now := time.Now()
+	snaps := make([]ChannelKeyQuotaStatus, len(keys))
+	anyUnguarded := false
+	maxNoLimitRem := 0.0
+	for i := range keys {
+		snaps[i] = ChannelKeyQuotaSnapshot(keys[i], now)
+		if !snaps[i].GuardReached {
+			anyUnguarded = true
+		}
+		if !snaps[i].HasKnownLimit && snaps[i].ProbedAt != nil && snaps[i].ProbedError == "" && snaps[i].EffectiveRemaining > maxNoLimitRem {
+			maxNoLimitRem = snaps[i].EffectiveRemaining
+		}
+	}
+
+	scores := make([]float64, len(keys))
+	bestScore := -1.0
+	for i := range keys {
+		if anyUnguarded && snaps[i].GuardReached {
+			scores[i] = -1.0
+			continue
+		}
+		var score float64
+		switch {
+		case snaps[i].HasKnownLimit:
+			score = snaps[i].RemainingRatio
+		case snaps[i].ProbedAt != nil && snaps[i].ProbedError == "" && maxNoLimitRem > 0:
+			score = snaps[i].EffectiveRemaining / maxNoLimitRem
+		default:
+			score = 1.0
+		}
+		scores[i] = score
+		if score > bestScore {
+			bestScore = score
+		}
+	}
+
+	const tieBand = 0.02
+	topIndices := make([]int, 0, len(keys))
+	for i := range keys {
+		if scores[i] < 0 {
+			continue
+		}
+		if bestScore-scores[i] <= tieBand {
+			topIndices = append(topIndices, i)
+		}
+	}
+	if len(topIndices) == 0 {
+		val, _ := keyRotationCounters.LoadOrStore(keyRotationCounterKey{channelID: channelID, modelID: modelID}, new(uint64))
+		counter := val.(*uint64)
+		idx := int((atomic.AddUint64(counter, 1) - 1) % uint64(len(keys)))
+		return &keys[idx]
+	}
+	if len(topIndices) == 1 {
+		return &keys[topIndices[0]]
+	}
+	val, _ := keyRotationCounters.LoadOrStore(keyRotationCounterKey{channelID: channelID, modelID: modelID}, new(uint64))
+	counter := val.(*uint64)
+	pickPos := int((atomic.AddUint64(counter, 1) - 1) % uint64(len(topIndices)))
+	return &keys[topIndices[pickPos]]
+}
+
 // RecordChannelKeyError 记录某个 key 的错误，用于故障熔断。
 // 当错误次数达到阈值时自动禁用该 key 一段时间。
 func RecordChannelKeyError(channelKeyID int, errorType string) {
+	RecordChannelKeyErrorUntil(channelKeyID, errorType, nil)
+}
+
+// RecordChannelKeyErrorUntil records a key error and, when until is in the future for auth/quota failures,
+// cools the key until that upstream reset timestamp (clamped to sensible bounds).
+func RecordChannelKeyErrorUntil(channelKeyID int, errorType string, until *time.Time) {
 	channelBreakerWriteMu.Lock()
 	defer channelBreakerWriteMu.Unlock()
 	var key model.ChannelKey
@@ -1921,7 +2091,17 @@ func RecordChannelKeyError(channelKeyID int, errorType string) {
 	// 凭据失效与额度耗尽在可见的将来都不会自愈: 跳过计数阈值按硬熔断时长立即熔断,
 	// 避免后续请求继续拿废 Key 反复打上游; 其余错误走计数阈值。
 	if errorType == "auth" || errorType == "quota" {
-		disabledUntil := now.Add(escalatedBreakerDuration(hardDuration, trips, maxMinutes))
+		coolDur := escalatedBreakerDuration(hardDuration, trips, maxMinutes)
+		if until != nil && until.After(now) {
+			d := until.Sub(now)
+			if d < 5*time.Minute {
+				d = 5 * time.Minute
+			} else if d > 7*24*time.Hour {
+				d = 7 * 24 * time.Hour
+			}
+			coolDur = d
+		}
+		disabledUntil := now.Add(coolDur)
 		updates["disabled_until"] = &disabledUntil
 		updates["error_count"] = 0
 		result := db.GetDB().Model(&model.ChannelKey{}).Where("id = ?", channelKeyID).Updates(updates)

@@ -186,7 +186,7 @@ func Init() {
 		},
 	})
 
-	// 限流用量监控只看最近窗口, 每日清理超过 30 天的小时汇总。
+	// 限流用量监控只看最近窗口, 每日清理超过 30 天的小时汇总及超过 35 天的 Key 滚动配额桶。
 	Define(Spec{
 		Name:       TaskRateLimitUsageRetention,
 		Interval:   fixedInterval(24 * time.Hour),
@@ -196,7 +196,11 @@ func Init() {
 			if err != nil {
 				return err
 			}
-			log.Infof("rate limit usage retention: deleted=%d", deleted)
+			keyBucketsDeleted, bucketErr := op.ChannelKeyUsageRetentionRun(context.Background())
+			if bucketErr != nil {
+				return bucketErr
+			}
+			log.Infof("rate limit usage retention: deleted=%d key_usage_buckets=%d", deleted, keyBucketsDeleted)
 			return nil
 		},
 	})
@@ -461,6 +465,18 @@ func Init() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			return op.BreakerRecoveryProbe(ctx)
+		},
+	})
+
+	// 上游 Key 余额定时主动探测: 仅扫描已配置 balance_probe_preset 且探测周期到期的启用渠道。
+	Define(Spec{
+		Name:       TaskChannelBalanceProbe,
+		Interval:   fixedInterval(5 * time.Minute),
+		RunOnStart: false,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			return op.ChannelBalanceProbeScheduledRun(ctx)
 		},
 	})
 

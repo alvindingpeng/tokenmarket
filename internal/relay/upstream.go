@@ -24,12 +24,13 @@ import (
 // upstreamResponse 是已验证但尚未写给客户端的上游成功响应; events 为 nil 表示非流式响应。
 // 透传响应保留上游响应头; 跨协议响应由客户端协议决定响应头。失败一律以 error 返回。
 type upstreamResponse struct {
-	body   []byte                                  // 非流式响应的完整正文。
-	header http.Header                             // 同协议透传时需要原样返回的上游响应头。
-	events streams.Stream[*httpclient.StreamEvent] // 流式响应中首个事件之后的剩余事件。
-	first  *httpclient.StreamEvent                 // 已预读并验证的首个事件。
-	last   bool                                    // 首个事件已经终止整个响应流。
-	usage  *llm.Usage                              // 上游本次可确认的用量。
+	body            []byte                                  // 非流式响应的完整正文。
+	header          http.Header                             // 同协议透传时需要原样返回的上游响应头。
+	upstreamHeaders http.Header                             // 上游原始响应头(仅用于被动限流/配额探测, 不一定返回客户端)。
+	events          streams.Stream[*httpclient.StreamEvent] // 流式响应中首个事件之后的剩余事件。
+	first           *httpclient.StreamEvent                 // 已预读并验证的首个事件。
+	last            bool                                    // 首个事件已经终止整个响应流。
+	usage           *llm.Usage                              // 上游本次可确认的用量。
 }
 
 // resolveUpstreamClient 按渠道代理配置取得本轮上游请求使用的客户端。
@@ -88,7 +89,12 @@ func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.
 	if err := validateResponse(format, parsed); err != nil {
 		return nil, fmt.Errorf("%w: %s", err, response.Body)
 	}
-	return &upstreamResponse{body: slices.Clone(response.Body), header: response.Headers.Clone(), usage: parsed.Usage}, nil
+	return &upstreamResponse{
+		body:            slices.Clone(response.Body),
+		header:          response.Headers.Clone(),
+		upstreamHeaders: response.Headers.Clone(),
+		usage:           parsed.Usage,
+	}, nil
 }
 
 // sendPassthroughStream 发起同协议流式请求并预读首个有效事件, 首个事件通过验证才算本轮取得可提交响应。
@@ -133,7 +139,13 @@ func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *h
 			events.Close()
 			return nil, fmt.Errorf("%w: %s", err, event.Data)
 		}
-		return &upstreamResponse{header: response.Header.Clone(), events: events, first: event, last: last}, nil
+		return &upstreamResponse{
+			header:          response.Header.Clone(),
+			upstreamHeaders: response.Header.Clone(),
+			events:          events,
+			first:           event,
+			last:            last,
+		}, nil
 	}
 
 	err = events.Err()
@@ -150,6 +162,7 @@ type conversionMiddleware struct {
 	channel                  model.Channel // 本轮上游请求使用的渠道配置。
 	format                   llm.APIFormat // 上游渠道协议, 用于校验统一响应终态。
 	rawBody                  []byte        // 上游非流式响应或错误的原始正文。
+	rawHeaders               http.Header   // 上游原始响应头, 供被动限流头提取。
 	usage                    *llm.Usage    // 非流式统一响应中确认的用量。
 }
 
@@ -169,6 +182,9 @@ func (m *conversionMiddleware) OnOutboundRawError(_ context.Context, err error) 
 // OnOutboundRawResponse 保留上游成功响应的原始正文, 供后续转换或终态校验失败时诊断。
 func (m *conversionMiddleware) OnOutboundRawResponse(_ context.Context, response *httpclient.Response) (*httpclient.Response, error) {
 	m.rawBody = slices.Clone(response.Body)
+	if response.Headers != nil {
+		m.rawHeaders = response.Headers.Clone()
+	}
 	return response, nil
 }
 
@@ -222,7 +238,7 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 		return nil, err
 	}
 	if !streaming {
-		return &upstreamResponse{body: slices.Clone(result.Response.Body), usage: middleware.usage}, nil
+		return &upstreamResponse{body: slices.Clone(result.Response.Body), upstreamHeaders: middleware.rawHeaders, usage: middleware.usage}, nil
 	}
 
 	events := result.EventStream
@@ -236,7 +252,7 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 			events.Close()
 			return nil, fmt.Errorf("%w: %s", err, event.Data)
 		}
-		return &upstreamResponse{events: events, first: event, last: last}, nil
+		return &upstreamResponse{upstreamHeaders: middleware.rawHeaders, events: events, first: event, last: last}, nil
 	}
 
 	err = events.Err()

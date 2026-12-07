@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { KeyRotationStrategy } from '@/api/channel';
+import type { BalanceProbePreset, KeyRotationStrategy } from '@/api/channel';
 import { FormEgresses } from './FormEgresses';
 import { FormGrants } from './FormGrants';
 import { FormKeys } from './FormKeys';
@@ -390,11 +390,103 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="roundrobin">{t('keyRotationRoundrobin')}</SelectItem>
+                                        <SelectItem value="quota_balance">{t('keyRotationQuotaBalance')}</SelectItem>
                                         <SelectItem value="random">{t('keyRotationRandom')}</SelectItem>
                                         <SelectItem value="failover">{t('keyRotationFailover')}</SelectItem>
                                     </SelectContent>
                                 </Select>
                                 <p className="text-xs text-muted-foreground">{t('keyRotationHint')}</p>
+                            </div>
+
+                            <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+                                <div className="space-y-0.5">
+                                    <Label htmlFor={`${idPrefix}-balance-probe-preset`}>{t('balanceProbeTitle')}</Label>
+                                    <p className="text-xs text-muted-foreground">{t('balanceProbeHint')}</p>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs text-muted-foreground" htmlFor={`${idPrefix}-balance-probe-preset`}>{t('balanceProbePreset')}</Label>
+                                        <Select
+                                            value={state.balance_probe_preset || '__none__'}
+                                            onValueChange={(value) => setState({
+                                                ...state,
+                                                balance_probe_preset: (value === '__none__' ? '' : value) as BalanceProbePreset,
+                                            })}
+                                        >
+                                            <SelectTrigger id={`${idPrefix}-balance-probe-preset`} className="rounded-xl">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="__none__">{t('balanceProbePresetNone')}</SelectItem>
+                                                <SelectItem value="oneapi">{t('balanceProbePresetOneAPI')}</SelectItem>
+                                                <SelectItem value="openrouter">{t('balanceProbePresetOpenRouter')}</SelectItem>
+                                                <SelectItem value="deepseek">{t('balanceProbePresetDeepSeek')}</SelectItem>
+                                                <SelectItem value="moonshot">{t('balanceProbePresetMoonshot')}</SelectItem>
+                                                <SelectItem value="siliconflow">{t('balanceProbePresetSiliconFlow')}</SelectItem>
+                                                <SelectItem value="custom">{t('balanceProbePresetCustom')}</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    {state.balance_probe_preset !== '' && (
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs text-muted-foreground" htmlFor={`${idPrefix}-balance-probe-interval`}>{t('balanceProbeInterval')}</Label>
+                                            <Input
+                                                id={`${idPrefix}-balance-probe-interval`}
+                                                type="number"
+                                                min={0}
+                                                step={5}
+                                                value={state.balance_probe_interval_minutes}
+                                                onChange={(e) => setState({
+                                                    ...state,
+                                                    balance_probe_interval_minutes: Math.max(0, Number(e.target.value) || 0),
+                                                })}
+                                                placeholder="0"
+                                                className="rounded-xl"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                                {state.balance_probe_preset === 'custom' && (
+                                    <div className="space-y-2 pt-1">
+                                        <Input
+                                            value={state.balance_probe_url}
+                                            onChange={(e) => setState({ ...state, balance_probe_url: e.target.value })}
+                                            placeholder={t('balanceProbeUrlPlaceholder')}
+                                            className="rounded-xl font-mono text-xs"
+                                        />
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <Input
+                                                value={state.balance_probe_path}
+                                                onChange={(e) => setState({ ...state, balance_probe_path: e.target.value })}
+                                                placeholder={t('balanceProbePathPlaceholder')}
+                                                className="rounded-xl font-mono text-xs"
+                                            />
+                                            <Input
+                                                type="number"
+                                                min={0}
+                                                step="any"
+                                                value={state.balance_probe_scale || ''}
+                                                onChange={(e) => setState({ ...state, balance_probe_scale: Math.max(0, Number(e.target.value) || 0) })}
+                                                placeholder={t('balanceProbeScalePlaceholder')}
+                                                className="rounded-xl text-xs"
+                                            />
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <Input
+                                                value={state.balance_probe_limit_path}
+                                                onChange={(e) => setState({ ...state, balance_probe_limit_path: e.target.value })}
+                                                placeholder={t('balanceProbeLimitPathPlaceholder')}
+                                                className="rounded-xl font-mono text-xs"
+                                            />
+                                            <Input
+                                                value={state.balance_probe_used_path}
+                                                onChange={(e) => setState({ ...state, balance_probe_used_path: e.target.value })}
+                                                placeholder={t('balanceProbeUsedPathPlaceholder')}
+                                                className="rounded-xl font-mono text-xs"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-2">

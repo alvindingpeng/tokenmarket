@@ -335,9 +335,18 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 					}
 					switch class {
 					case ErrorClassRate:
-						limiter.MarkBlocked(upstreamScopes[1:2], estIn, 1)
+						if hint := parseUpstreamRateHeaders(resp.Header, time.Now()); hint.RetryAfter > 0 {
+							limiter.MarkBlockedFor(upstreamScopes[1:2], hint.RetryAfter)
+						} else {
+							limiter.MarkBlocked(upstreamScopes[1:2], estIn, 1)
+						}
 					case ErrorClassAuth, ErrorClassQuota:
-						op.RecordChannelKeyError(channelKey.ID, string(class))
+						if class == ErrorClassQuota {
+							hint := parseUpstreamRateHeaders(resp.Header, time.Now())
+							op.RecordChannelKeyErrorUntil(channelKey.ID, string(class), hint.ResetAt)
+						} else {
+							op.RecordChannelKeyError(channelKey.ID, string(class))
+						}
 						_ = op.ChannelKeyStatsUpdate(channelKey.ID, model.StatsMetrics{RequestFailed: 1})
 						if class == ErrorClassQuota && !channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0 {
 							_ = op.RecordChannelQuotaError(channel.ID)
@@ -363,6 +372,13 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
 				op.ChannelDailyStatsUpdate(channel.ID, metrics)
 				op.ChannelModelDailyStatsUpdate(grant.ChannelModel.ID, metrics)
+				if hint := parseUpstreamRateHeaders(resp.Header, time.Now()); hint.Exhausted {
+					cool := hint.RetryAfter
+					if cool <= 0 {
+						cool = 30 * time.Second
+					}
+					limiter.MarkBlockedFor(upstreamScopes[1:2], cool)
+				}
 
 				contentType := resp.Header.Get("Content-Type")
 				if contentType == "" {

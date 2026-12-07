@@ -39,7 +39,34 @@ const (
 // Subscribable 报告该方言是否属于订阅渠道: 允许地址为空, 由平台描述补全。
 func (d Dialect) Subscribable() bool { return d == DialectSubscription }
 
-const KeyRotationGrantPool = "grant_pool_roundrobin"
+const (
+	KeyRotationGrantPool    = "grant_pool_roundrobin"
+	KeyRotationQuotaBalance = "quota_balance"
+)
+
+const (
+	BalanceProbeNone        = ""
+	BalanceProbeOneAPI      = "oneapi"
+	BalanceProbeOpenRouter  = "openrouter"
+	BalanceProbeDeepSeek    = "deepseek"
+	BalanceProbeMoonshot    = "moonshot"
+	BalanceProbeSiliconFlow = "siliconflow"
+	BalanceProbeCustom      = "custom"
+)
+
+const (
+	QuotaUnitUSD      = "usd"
+	QuotaUnitTokens   = "tokens"
+	QuotaUnitRequests = "requests"
+)
+
+const (
+	QuotaWindow5H      = "5h"
+	QuotaWindow24H     = "24h"
+	QuotaWindow7D      = "7d"
+	QuotaWindowMonthly = "monthly"
+	QuotaWindowTotal   = "total"
+)
 
 func (config ChannelConfig) RotatesGrantedKeys() bool {
 	return !config.Dialect.Subscribable()
@@ -49,7 +76,7 @@ func (config ChannelConfig) RotatesGrantedKeys() bool {
 // treating empty string and legacy grant_pool_roundrobin as roundrobin.
 func (config ChannelConfig) EffectiveKeyRotationStrategy() string {
 	switch config.KeyRotationStrategy {
-	case "failover", "random":
+	case "failover", "random", KeyRotationQuotaBalance:
 		return config.KeyRotationStrategy
 	default:
 		return "roundrobin"
@@ -85,7 +112,15 @@ type ChannelConfig struct {
 	ParamOverride             string         `json:"param_override"`                                                                                         // 请求参数覆盖配置; 留空表示不覆盖。[覆盖范围外] 可能夹带凭据参数, 当前不落库加密。
 	MatchRegex                string         `json:"match_regex"`                                                                                            // 拉取模型列表时的过滤表达式; 留空表示不过滤。
 	ModelAutoAdd              bool           `json:"model_auto_add" gorm:"column:model_auto_add;default:false"`                                              // 保存后自动探测上游模型并入渠道; 默认关, 只增不删、授权按位 OR。
-	KeyRotationStrategy       string         `json:"key_rotation_strategy" gorm:"default:roundrobin"`                                                        // Key 轮换策略: roundrobin(轮询) / random(随机) / failover(故障切换)。
+	KeyRotationStrategy       string         `json:"key_rotation_strategy" gorm:"default:roundrobin"`                                                        // Key 轮换策略: roundrobin(轮询) / random(随机) / failover(故障切换) / quota_balance(按订阅余量均衡)。
+	// BalanceProbe* configures optional active upstream balance probing for compatible providers.
+	BalanceProbePreset          string  `json:"balance_probe_preset,omitempty" gorm:"size:32;not null;default:''"`
+	BalanceProbeURL             string  `json:"balance_probe_url,omitempty" gorm:"size:512;not null;default:''"`
+	BalanceProbePath            string  `json:"balance_probe_path,omitempty" gorm:"size:128;not null;default:''"`
+	BalanceProbeLimitPath       string  `json:"balance_probe_limit_path,omitempty" gorm:"size:128;not null;default:''"`
+	BalanceProbeUsedPath        string  `json:"balance_probe_used_path,omitempty" gorm:"size:128;not null;default:''"`
+	BalanceProbeScale           float64 `json:"balance_probe_scale,omitempty" gorm:"not null;default:0"`
+	BalanceProbeIntervalMinutes int     `json:"balance_probe_interval_minutes,omitempty" gorm:"not null;default:0"`
 	// SubPlatform 是订阅渠道的平台标识(见 internal/subplatform); 空表示非订阅渠道。
 	// 它只记录"这个渠道是哪个平台", 具体行为(地址/方言/账号平台)由平台描述给出 ——
 	// 冗余存地址会让两者漂移, 而地址是平台描述里最容易改的一项。
@@ -167,6 +202,33 @@ type ChannelKeyConfig struct {
 	AccountEmail    string     `json:"account_email,omitempty" gorm:"size:255;not null;default:''"`   // 展示用, 从 JSON 或 JWT claim 取。
 	TokenExpiresAt  *time.Time `json:"token_expires_at,omitempty"`                                    // 当前访问令牌的到期时间; 定时任务据此提前刷新。
 	TokenRefreshAt  *time.Time `json:"token_refresh_at,omitempty"`                                    // 最近一次刷新时间, 用于展示与排查。
+	// Per-key subscription quota / rolling budget guard configuration.
+	QuotaUnit                string     `json:"quota_unit,omitempty" gorm:"size:16;not null;default:''"`
+	QuotaWindow              string     `json:"quota_window,omitempty" gorm:"size:16;not null;default:''"`
+	QuotaLimit               float64    `json:"quota_limit,omitempty" gorm:"not null;default:0"`
+	QuotaGuardPercent        int        `json:"quota_guard_percent,omitempty" gorm:"not null;default:0"`
+	QuotaUsedOffset          float64    `json:"quota_used_offset,omitempty" gorm:"not null;default:0"`
+	QuotaAnchorAt            *time.Time `json:"quota_anchor_at,omitempty"`
+	QuotaStrict              *bool      `json:"quota_strict,omitempty"`
+	QuotaSecondaryWindow     string     `json:"quota_secondary_window,omitempty" gorm:"size:16;not null;default:''"`
+	QuotaSecondaryLimit      float64    `json:"quota_secondary_limit,omitempty" gorm:"not null;default:0"`
+	QuotaSecondaryUsedOffset float64    `json:"quota_secondary_used_offset,omitempty" gorm:"not null;default:0"`
+	// Read-only runtime state populated only by active upstream balance probers.
+	ProbedBalance  *float64   `json:"probed_balance,omitempty"`
+	ProbedLimit    *float64   `json:"probed_limit,omitempty"`
+	ProbedUsed     *float64   `json:"probed_used,omitempty"`
+	ProbedCurrency string     `json:"probed_currency,omitempty" gorm:"size:16;not null;default:''"`
+	ProbedAt       *time.Time `json:"probed_at,omitempty"`
+	ProbedError    string     `json:"probed_error,omitempty" gorm:"size:255;not null;default:''"`
+}
+
+// ChannelKeyUsageBucket persists 15-minute usage rollups per channel key for restart-safe rolling quota windows.
+type ChannelKeyUsageBucket struct {
+	ChannelKeyID int     `json:"channel_key_id" gorm:"primaryKey;autoIncrement:false"`
+	BucketStart  int64   `json:"bucket_start" gorm:"primaryKey;autoIncrement:false;index"` // Unix seconds aligned to 900s (15 min)
+	Requests     int64   `json:"requests" gorm:"not null;default:0"`
+	Tokens       int64   `json:"tokens" gorm:"not null;default:0"`
+	CostUSD      float64 `json:"cost_usd" gorm:"not null;default:0"`
 }
 
 // 渠道下的一份上游凭据; 不同凭据通常对应不同的额度与计费。

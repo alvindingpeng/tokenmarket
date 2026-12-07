@@ -36,6 +36,46 @@ type CustomHeader = {
     header_value: string;
 };
 
+export type QuotaUnit = '' | 'usd' | 'tokens' | 'requests';
+export type QuotaWindow = '' | '5h' | '24h' | '7d' | 'monthly' | 'total';
+export type BalanceProbePreset = '' | 'oneapi' | 'openrouter' | 'deepseek' | 'moonshot' | 'siliconflow' | 'custom';
+
+export type ChannelKeyQuotaWindowStatus = {
+    window: string;
+    used: number;
+    limit: number;
+    remaining: number;
+    ratio: number;
+    guard_reached: boolean;
+    reset_at?: string | null;
+};
+
+export type ChannelKeyQuotaStatus = {
+    key_id: number;
+    key_name: string;
+    enabled: boolean;
+    configured: boolean;
+    unit?: string;
+    guard_percent: number;
+    strict: boolean;
+    guard_reached: boolean;
+    exhausted: boolean;
+    source?: 'local' | 'probed' | 'hybrid' | '';
+    remaining_ratio: number;
+    effective_remaining: number;
+    has_known_limit: boolean;
+    primary?: ChannelKeyQuotaWindowStatus | null;
+    secondary?: ChannelKeyQuotaWindowStatus | null;
+    probed_balance?: number | null;
+    probed_limit?: number | null;
+    probed_used?: number | null;
+    probed_currency?: string;
+    probed_at?: string | null;
+    probed_error?: string;
+    disabled_until?: string | null;
+    reset_at?: string | null;
+};
+
 // ChannelKey 是渠道下的一份上游凭据；名称在渠道内唯一，读写都按它引用。
 export type ChannelKey = {
     name: string;
@@ -45,6 +85,7 @@ export type ChannelKey = {
     api_secret?: string;
     domain?: string;
     enabled: boolean;
+    priority?: number;
     // 导入的上游账号(见 model/account_json.go)。非账号凭据这些字段全空,
     // 因此界面据 account_kind 决定"显示成普通 Key 还是显示成账号"。
     account_kind?: '' | 'oauth' | 'cookie';
@@ -63,6 +104,24 @@ export type ChannelKey = {
     breaker_trips?: number;
     // error_count 是熔断前的连续错误数(熔断触发时会清零), 不是累计错误总数。
     error_count?: number;
+    // Per-key subscription quota guard configuration.
+    quota_unit?: QuotaUnit;
+    quota_window?: QuotaWindow;
+    quota_limit?: number;
+    quota_guard_percent?: number;
+    quota_used_offset?: number;
+    quota_anchor_at?: string | null;
+    quota_strict?: boolean | null;
+    quota_secondary_window?: QuotaWindow;
+    quota_secondary_limit?: number;
+    quota_secondary_used_offset?: number;
+    // Read-only runtime probed balance fields.
+    probed_balance?: number | null;
+    probed_limit?: number | null;
+    probed_used?: number | null;
+    probed_currency?: string;
+    probed_at?: string | null;
+    probed_error?: string;
 };
 
 // ChannelGrant 是渠道内的一条上游授权：指定模型使用指定凭据时支持的协议集合，也是转发的最小单位。
@@ -182,12 +241,19 @@ export type ChannelDetail = {
      * 读侧可能缺省(历史渠道走列默认值), 故为可选; 归一由 fromChannel 负责。
      */
     key_rotation_strategy?: KeyRotationStrategy;
+    balance_probe_preset?: BalanceProbePreset;
+    balance_probe_url?: string;
+    balance_probe_path?: string;
+    balance_probe_limit_path?: string;
+    balance_probe_used_path?: string;
+    balance_probe_scale?: number;
+    balance_probe_interval_minutes?: number;
 };
 
 // KeyRotationStrategy 见 ChannelDetail.key_rotation_strategy。
 // 抽成独立类型是为了让它同时被表单状态引用 —— 两处抄一份联合类型的话,
 // 后端加一个策略时漏改的那一处只会在运行时暴露。
-export type KeyRotationStrategy = 'roundrobin' | 'random' | 'failover' | 'grant_pool_roundrobin';
+export type KeyRotationStrategy = 'roundrobin' | 'random' | 'failover' | 'quota_balance' | 'grant_pool_roundrobin';
 
 // ChannelModelStats 是单个渠道模型的累计统计，自带名称与熔断状态。
 // 熔断字段来自渠道模型自身（不是统计表）：count 与熔断共用同一列，熔断触发时清零，
@@ -873,5 +939,32 @@ export function useSubPlatforms() {
         queryKey: ['channel', 'subplatform', 'list'],
         queryFn: subPlatforms,
         staleTime: Infinity,
+    });
+}
+
+export function useChannelQuotaStatus(channelId?: number, enabled = true) {
+    return useQuery({
+        queryKey: ['channels', 'quota-status', channelId],
+        queryFn: () => apiRequest<ChannelKeyQuotaStatus[]>(`/api/v1/channel/quota-status/${channelId}`),
+        enabled: enabled && channelId !== undefined && channelId > 0,
+        refetchInterval: POLL_SLOW,
+        refetchOnMount: 'always',
+    });
+}
+
+export function useProbeChannelBalance() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: { id: number; key_name?: string }) =>
+            apiRequest<ChannelKeyQuotaStatus[]>('/api/v1/channel/probe-balance', {
+                method: 'POST',
+                body: payload,
+                timeoutMs: 30000,
+            }),
+        onSuccess: (data, variables) => {
+            queryClient.setQueryData(['channels', 'quota-status', variables.id], data);
+            void queryClient.invalidateQueries({ queryKey: ['channels', 'detail', variables.id] });
+            void queryClient.invalidateQueries({ queryKey: ['channels'] });
+        },
     });
 }

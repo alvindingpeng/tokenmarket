@@ -171,9 +171,9 @@ func classifyUpstreamError(err error) (ErrorClass, string) {
 // 单纯 429 与 resource_exhausted 保持 rate。
 //
 // 只对订阅渠道生效: 普通渠道的 429 维持 rate 语义, 不动既有行为。
-func classifyUpstreamErrorForChannel(err error, dialect model.Dialect) (ErrorClass, string) {
+func classifyUpstreamErrorForChannel(err error, _ model.Dialect) (ErrorClass, string) {
 	class, rule := classifyUpstreamError(err)
-	if !dialect.Subscribable() || class != ErrorClassRate {
+	if class != ErrorClassRate {
 		return class, rule
 	}
 	if !subscriptionQuotaExhausted(err) {
@@ -182,11 +182,11 @@ func classifyUpstreamErrorForChannel(err error, dialect model.Dialect) (ErrorCla
 	return ErrorClassQuota, rule + "+subscription_quota"
 }
 
-// subscriptionQuotaExhausted 判断订阅渠道的 429 是否真的表示"额度已耗尽"。
+// subscriptionQuotaExhausted 判断 429 是否明确表示周期/订阅额度已耗尽。
 //
 // 判定只认明确表达配额耗尽的说法。resource_exhausted / quota exceeded 这类措辞
 // 上游对限流也用(实测 Gemini Code Assist 每分钟限流就回 Resource has been exhausted),
-// 因此它们**不算**额度耗尽证据, 否则又会退回"一次限流下线半小时"的老问题。
+// 因此它们**不算**额度耗尽证据。
 func subscriptionQuotaExhausted(err error) bool {
 	_, text := upstreamErrorInfo(err)
 	text = strings.ToLower(text)
@@ -200,14 +200,20 @@ func subscriptionQuotaExhausted(err error) bool {
 
 // subscriptionQuotaTokens 是"额度确实耗尽、只能等下个周期"的措辞。
 //
-// 这些说法出现在上游响应里时, 冷却重试没有意义, 暂停渠道换号才是正确处置。
+// 这些说法出现在上游响应里时, 冷却重试没有意义, 隔离该 Key 并换号才是正确处置。
 var subscriptionQuotaTokens = []string{
 	"insufficient_quota", "insufficient quota",
 	"insufficient_balance", "insufficient balance",
 	"billing_hard_limit_reached", "billing hard limit",
 	"credit balance too low", "insufficient credits",
 	"daily limit", "monthly limit",
-	"exceeded your current quota",
+	"5-hour", "5 hour", "five-hour",
+	"7-day", "7 day", "weekly limit", "weekly quota",
+	"plan limit", "plan quota", "subscription limit", "subscription quota",
+	"coding plan", "usage limit reached", "usage quota",
+	"quota exhausted", "allowance exceeded", "out of credits",
+	"balance is insufficient", "exceeded your current quota",
+	"额度已用完", "配额已用完", "余额不足", "套餐额度",
 }
 
 func upstreamErrorInfo(err error) (int, string) {

@@ -119,6 +119,9 @@ func StatsSaveDB(ctx context.Context) error {
 		restoreDailyEntries(&channelModelDailyStatsLock, channelModelDailyStatsDirty, channelModelDailyKeys)
 		return err
 	}
+	if err := ChannelKeyUsageSaveDB(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -384,6 +387,7 @@ func ChannelModelStatsUpdate(channelModelID int, metrics model.StatsMetrics) err
 
 // ChannelKeyStatsUpdate 累加渠道凭据统计并标记对应凭据待持久化。
 func ChannelKeyStatsUpdate(channelKeyID int, metrics model.StatsMetrics) error {
+	RecordChannelKeyUsageBucket(channelKeyID, time.Now(), metrics)
 	channelKeyStatsNeedUpdateLock.Lock()
 	defer channelKeyStatsNeedUpdateLock.Unlock()
 	channelKey, ok := channelKeyCache.Get(channelKeyID)

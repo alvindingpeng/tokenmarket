@@ -40,13 +40,60 @@ describe('key_rotation_strategy 的表单状态', () => {
         expect(emptyFormState.key_rotation_strategy).toBe('roundrobin');
     });
 
-    it('三种策略都能原样读回并提交', () => {
-        const strategies: KeyRotationStrategy[] = ['roundrobin', 'random', 'failover'];
+    it('四种策略都能原样读回并提交（含按剩余订阅余量均衡 quota_balance）', () => {
+        const strategies: KeyRotationStrategy[] = ['roundrobin', 'quota_balance', 'random', 'failover'];
         for (const strategy of strategies) {
             const state = fromChannel(baseChannel({ key_rotation_strategy: strategy }));
             expect(state.key_rotation_strategy).toBe(strategy);
             expect(toChannelConfig(state).key_rotation_strategy).toBe(strategy);
         }
+    });
+
+    it('单 Key 订阅额度护栏与上游余额主动探测配置往返无损', () => {
+        const detail = baseChannel({
+            key_rotation_strategy: 'quota_balance',
+            balance_probe_preset: 'custom',
+            balance_probe_url: 'https://api.example.com/quota',
+            balance_probe_path: 'data.remaining',
+            balance_probe_limit_path: 'data.limit',
+            balance_probe_used_path: 'data.used',
+            balance_probe_scale: 500000,
+            balance_probe_interval_minutes: 15,
+            keys: [
+                {
+                    name: 'key-1',
+                    key: 'sk-1',
+                    enabled: true,
+                    priority: 2,
+                    quota_unit: 'usd',
+                    quota_window: '5h',
+                    quota_limit: 20,
+                    quota_guard_percent: 92,
+                    quota_used_offset: 3.5,
+                    quota_strict: true,
+                    quota_secondary_window: '7d',
+                    quota_secondary_limit: 80,
+                    quota_secondary_used_offset: 12,
+                },
+            ],
+        });
+        const state = fromChannel(detail);
+        expect(state.balance_probe_preset).toBe('custom');
+        expect(state.balance_probe_interval_minutes).toBe(15);
+        expect(state.keys[0].quota_limit).toBe(20);
+        expect(state.keys[0].quota_secondary_window).toBe('7d');
+
+        const submitted = toChannelDetail(state, 39);
+        expect(submitted.key_rotation_strategy).toBe('quota_balance');
+        expect(submitted.balance_probe_preset).toBe('custom');
+        expect(submitted.balance_probe_url).toBe('https://api.example.com/quota');
+        expect(submitted.balance_probe_scale).toBe(500000);
+        expect(submitted.keys[0].quota_limit).toBe(20);
+        expect(submitted.keys[0].quota_guard_percent).toBe(92);
+        expect(submitted.keys[0].quota_used_offset).toBe(3.5);
+        expect(submitted.keys[0].quota_strict).toBe(true);
+        expect(submitted.keys[0].quota_secondary_window).toBe('7d');
+        expect(submitted.keys[0].quota_secondary_limit).toBe(80);
     });
 
     // 必须恒带值: 缺省提交会被后端当作空串, 把现有策略冲掉。

@@ -171,3 +171,30 @@ func TestClearBlockedLiftsNormalAdmission(t *testing.T) {
 		t.Fatal("撤销标记后普通预留应放行: 否则探测成功也解不开锁")
 	}
 }
+
+func TestMarkBlockedForRespectsDurationAndClearBlocked(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	l := New(func(scope Scope) Limits { return Limits{} })
+	l.now = func() time.Time { return now }
+
+	scope := Scope{Kind: model.RateScopeChannelKey, ID: 42, Model: "glm-5.4"}
+	l.MarkBlockedFor([]Scope{scope}, 90*time.Second)
+
+	if !l.Blocked(scope) || !l.ForcedBlocked(scope) {
+		t.Fatal("expected scope to be blocked right after MarkBlockedFor")
+	}
+	if d := l.Reserve([]Scope{scope}, 1, 1); d.Allowed || d.RetryAfter != 90*time.Second {
+		t.Fatalf("Reserve = %+v, want Allowed=false RetryAfter=90s", d)
+	}
+
+	now = now.Add(91 * time.Second)
+	if l.Blocked(scope) || l.ForcedBlocked(scope) {
+		t.Fatal("expected MarkBlockedFor block to expire after deadline")
+	}
+
+	l.MarkBlockedFor([]Scope{scope}, 120*time.Second)
+	l.ClearBlocked([]Scope{scope})
+	if l.Blocked(scope) {
+		t.Fatal("ClearBlocked should immediately lift forcedUntil block")
+	}
+}

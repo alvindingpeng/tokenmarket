@@ -106,6 +106,16 @@ func init() {
 			router.NewRoute("/breaker/reset", http.MethodPost).
 				Allow(model.RoleAdmin, model.RoleReseller).
 				Handle(resetChannelBreaker),
+		).
+		AddRoute(
+			router.NewRoute("/quota-status/:id", http.MethodGet).
+				Allow(model.RoleAdmin, model.RoleReseller).
+				Handle(getChannelQuotaStatus),
+		).
+		AddRoute(
+			router.NewRoute("/probe-balance", http.MethodPost).
+				Allow(model.RoleAdmin, model.RoleReseller).
+				Handle(probeChannelBalance),
 		)
 }
 
@@ -197,6 +207,51 @@ func resetChannelBreaker(c *gin.Context) {
 		count += resetCount
 	}
 	resp.Success(c, gin.H{"reset": count})
+}
+
+func getChannelQuotaStatus(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	statuses, err := op.ChannelKeyQuotaStatusList(id, scopeOf(c))
+	if err != nil {
+		resp.Error(c, http.StatusNotFound, err.Error())
+		return
+	}
+	resp.Success(c, statuses)
+}
+
+func probeChannelBalance(c *gin.Context) {
+	var request struct {
+		ID      int    `json:"id"`
+		KeyName string `json:"key_name,omitempty"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	if request.ID <= 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	ch, err := op.ChannelGet(request.ID)
+	if err != nil || !scopeOf(c).Owns(ch.UserID) {
+		resp.Error(c, http.StatusNotFound, "channel not found")
+		return
+	}
+	httpClient, err := rhttp.ForChannel(ch.ChannelConfig)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	statuses, err := op.ProbeChannelBalance(c.Request.Context(), httpClient, request.ID, request.KeyName, scopeOf(c))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, statuses)
 }
 
 // scopeOf 从上下文取访问者作用域。
