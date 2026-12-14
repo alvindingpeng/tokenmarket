@@ -85,12 +85,25 @@ type Host struct {
 	runtime        RuntimeStatus
 	OnAuthUpdated  func(provider, accountKey string, auth map[string]any)
 	HTTPClientFunc func() (*http.Client, error)
+	lastStderr     string
+}
+
+// absIfNonEmpty resolves p to an absolute path. The JS host runs with cmd.Dir = baseDir,
+// so any relative script or plugin path would otherwise be resolved twice (baseDir/baseDir/...).
+func absIfNonEmpty(p string) string {
+	if strings.TrimSpace(p) == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // NewHost creates an isolated plugin Host instance (pass empty baseDir to configure later via SetBaseDir).
 func NewHost(baseDir string) *Host {
 	return &Host{
-		baseDir:   baseDir,
+		baseDir:   absIfNonEmpty(baseDir),
 		pending:   make(map[int64]*rpcPending),
 		streams:   make(map[int64]*streamCall),
 		providers: make(map[string]ProviderDescriptor),
@@ -101,7 +114,7 @@ func NewHost(baseDir string) *Host {
 func (h *Host) SetBaseDir(dir string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.baseDir = dir
+	h.baseDir = absIfNonEmpty(dir)
 }
 
 // BaseDir returns the configured plugin storage directory.
@@ -141,18 +154,23 @@ func (h *Host) ProviderOf(providerID string) (ProviderDescriptor, bool) {
 
 // Reload starts the JS plugin host if needed and reloads the specified plugin list.
 func (h *Host) Reload(ctx context.Context, specs []PluginSpec) ([]ReloadPluginStatus, []ProviderDescriptor, error) {
+	resolvedSpecs := make([]PluginSpec, len(specs))
+	for i, spec := range specs {
+		resolvedSpecs[i] = spec
+		resolvedSpecs[i].Dir = absIfNonEmpty(spec.Dir)
+	}
 	h.mu.Lock()
-	h.specs = append([]PluginSpec(nil), specs...)
-	baseDir := h.baseDir
+	h.specs = resolvedSpecs
 	h.mu.Unlock()
 
 	if err := h.ensureStarted(); err != nil {
 		return nil, nil, err
 	}
+	baseDir := h.BaseDir()
 
 	raw, err := h.call(ctx, "reload", map[string]any{
 		"baseDir": baseDir,
-		"plugins": specs,
+		"plugins": resolvedSpecs,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -412,6 +430,9 @@ func (h *Host) ensureStarted() error {
 	if baseDir == "" {
 		baseDir = filepath.Join(os.TempDir(), "switchyard-pluginhost")
 	}
+	baseDir = absIfNonEmpty(baseDir)
+	h.baseDir = baseDir
+	h.lastStderr = ""
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		h.mu.Unlock()
 		return err
@@ -508,6 +529,12 @@ func (h *Host) call(ctx context.Context, method string, params any) (json.RawMes
 		return nil, ctx.Err()
 	case frame, ok := <-waiter.ch:
 		if !ok {
+			h.mu.Lock()
+			lastErr := h.lastStderr
+			h.mu.Unlock()
+			if lastErr != "" {
+				return nil, fmt.Errorf("plugin host terminated during RPC call: %s", lastErr)
+			}
 			return nil, errors.New("plugin host terminated during RPC call")
 		}
 		if frame.Error != nil {
@@ -522,6 +549,9 @@ func (h *Host) readStderrLoop(r io.Reader) {
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line != "" {
+			h.mu.Lock()
+			h.lastStderr = line
+			h.mu.Unlock()
 			log.Warnf("pluginhost stderr: %s", line)
 		}
 	}

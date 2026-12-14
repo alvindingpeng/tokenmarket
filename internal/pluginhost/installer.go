@@ -131,8 +131,11 @@ func InstallPackage(ctx context.Context, httpClient *http.Client, baseDir, spec 
 	if err != nil {
 		return InstalledPackageMeta{}, err
 	}
+	// The JS host runs with cwd = baseDir; persisting relative dirs would be resolved twice.
+	baseDir = absIfNonEmpty(baseDir)
 
 	if sourceKind == "local" {
+		cleanSpec = absIfNonEmpty(cleanSpec)
 		pkg, err := parsePackageDir(cleanSpec)
 		if err != nil {
 			return InstalledPackageMeta{}, err

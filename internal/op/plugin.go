@@ -51,7 +51,7 @@ type PluginMarketView struct {
 // InitPluginHost configures plugin storage and loads enabled plugins into the Bun host process.
 func InitPluginHost(ctx context.Context, dataDir string, httpFactory func() (*http.Client, error)) error {
 	pluginMu.Lock()
-	pluginDir = filepath.Join(dataDir, "plugins_data")
+	pluginDir = absPluginPath(filepath.Join(dataDir, "plugins_data"))
 	pluginHTTPFactory = httpFactory
 	pluginMu.Unlock()
 
@@ -65,13 +65,26 @@ func InitPluginHost(ctx context.Context, dataDir string, httpFactory func() (*ht
 	return reloadAllInstalledPlugins(ctx)
 }
 
+// absPluginPath resolves a possibly relative plugin path (dataDir is often "data" relative to
+// the service WorkingDirectory) to an absolute one; the JS host runs with a different cwd.
+func absPluginPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
+}
+
 func currentPluginBaseDir() string {
 	pluginMu.Lock()
 	defer pluginMu.Unlock()
 	if pluginDir != "" {
-		return pluginDir
+		return absPluginPath(pluginDir)
 	}
-	return filepath.Join(os.TempDir(), "switchyard-plugins-data")
+	return absPluginPath(filepath.Join(os.TempDir(), "switchyard-plugins-data"))
 }
 
 func currentPluginHTTPClient() *http.Client {
@@ -164,7 +177,7 @@ func reloadAllInstalledPlugins(ctx context.Context) error {
 		}
 		specs = append(specs, pluginhost.PluginSpec{
 			Package: r.Package,
-			Dir:     r.InstallDir,
+			Dir:     absPluginPath(r.InstallDir),
 			Options: opts,
 		})
 	}
@@ -201,8 +214,10 @@ func reloadAllInstalledPlugins(ctx context.Context) error {
 				}
 			}
 		}
-		if loadErr != r.LoadError || provJSON != r.ProvidersJSON {
+		resolvedDir := absPluginPath(r.InstallDir)
+		if loadErr != r.LoadError || provJSON != r.ProvidersJSON || resolvedDir != r.InstallDir {
 			_ = conn.WithContext(ctx).Model(&model.InstalledPlugin{}).Where("id = ?", r.ID).Updates(map[string]any{
+				"install_dir":    resolvedDir,
 				"load_error":     loadErr,
 				"providers_json": provJSON,
 				"updated_at":     time.Now(),
@@ -398,10 +413,15 @@ func PluginUninstall(ctx context.Context, id int) error {
 	if err := conn.WithContext(ctx).Delete(&model.InstalledPlugin{}, id).Error; err != nil {
 		return err
 	}
-	// Clean extracted directory only when inside our managed base directory.
-	base := currentPluginBaseDir()
-	if existing.InstallDir != "" && strings.HasPrefix(existing.InstallDir, filepath.Join(base, "plugins")) {
-		_ = os.RemoveAll(filepath.Dir(existing.InstallDir))
+	// Clean extracted slot directory only when inside our managed base directory.
+	pluginsRoot := filepath.Join(currentPluginBaseDir(), "plugins")
+	if existingDir := absPluginPath(existing.InstallDir); existingDir != "" {
+		if rel, rErr := filepath.Rel(pluginsRoot, existingDir); rErr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			slot := strings.Split(filepath.ToSlash(rel), "/")[0]
+			if slot != "" && slot != "." && slot != ".." {
+				_ = os.RemoveAll(filepath.Join(pluginsRoot, slot))
+			}
+		}
 	}
 	return reloadAllInstalledPlugins(ctx)
 }
