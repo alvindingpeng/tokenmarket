@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alvindingpeng/switchyard/internal/db"
 	"github.com/alvindingpeng/switchyard/internal/model"
 )
 
@@ -163,5 +165,227 @@ func TestProbeChannelBalancePresetsAndSSRF(t *testing.T) {
 		if *res[0].ProbedBalance != tc.wantBal || !strings.EqualFold(res[0].ProbedCurrency, tc.wantCurr) {
 			t.Fatalf("preset %s: got %v %s, want %v %s", tc.preset, *res[0].ProbedBalance, res[0].ProbedCurrency, tc.wantBal, tc.wantCurr)
 		}
+	}
+}
+
+func TestProbeChannelBalanceOpenDesignCodingPlan(t *testing.T) {
+	ctx, _, admin := reviewTestEnv(t)
+	if err := SettingUpsert(model.SettingKeyAllowPrivateUpstream, "true"); err != nil {
+		t.Fatalf("SettingUpsert: %v", err)
+	}
+
+	future5h := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	future7d := time.Now().Add(5 * 24 * time.Hour).UTC().Format(time.RFC3339)
+
+	var wsAlphaCalls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer ctrl-b":
+			_, _ = w.Write([]byte(`{"workspaces":[{"id":"ws_beta","name":"Beta"}]}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	})
+	mux.HandleFunc("/api/v1/workspaces/ws_alpha/billing/funding-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ctrl-a" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		wsAlphaCalls.Add(1)
+		_, _ = w.Write([]byte(fmt.Sprintf(`{
+			"schemaVersion": 1,
+			"workspaceId": "ws_alpha",
+			"balanceUsd": 12.5,
+			"funding": "coding_plan",
+			"fundingCheck": "available",
+			"codingPlan": {
+				"tier": "pro",
+				"windows": [
+					{"durationSeconds": 18000, "limitCredits": "1000", "remainingCredits": "800", "usedCredits": "200", "resetsAt": %q},
+					{"durationSeconds": 604800, "limitCredits": "5000", "remainingCredits": "4500", "usedCredits": "500", "resetsAt": %q}
+				]
+			}
+		}`, future5h, future7d)))
+	})
+	mux.HandleFunc("/api/v1/workspaces/ws_beta/billing/funding-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ctrl-b" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(fmt.Sprintf(`{
+			"schemaVersion": 1,
+			"workspaceId": "ws_beta",
+			"balanceUsd": 2.0,
+			"funding": "coding_plan",
+			"fundingCheck": "available",
+			"codingPlan": {
+				"tier": "plus",
+				"windows": [
+					{"durationSeconds": 18000, "limitCredits": "1000", "remainingCredits": "300", "usedCredits": "700", "resetsAt": %q}
+				]
+			}
+		}`, future5h)))
+	})
+	mux.HandleFunc("/api/v1/workspaces/ws_exhausted/billing/funding-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ctrl-c" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(fmt.Sprintf(`{
+			"schemaVersion": 1,
+			"workspaceId": "ws_exhausted",
+			"balanceUsd": 0,
+			"funding": "coding_plan",
+			"fundingCheck": "insufficient",
+			"codingPlan": {
+				"tier": "go",
+				"windows": [
+					{"durationSeconds": 18000, "limitCredits": "100", "remainingCredits": "4", "usedCredits": "96", "resetsAt": %q}
+				]
+			}
+		}`, future5h)))
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	detail := reviewTestDetail("opendesign-probe")
+	detail.BaseURL = "https://amr-link.open-design.ai/v1"
+	detail.KeyRotationStrategy = model.KeyRotationQuotaBalance
+	detail.BalanceProbePreset = model.BalanceProbeOpenDesign
+	detail.BalanceProbeURL = srv.URL
+	detail.BalanceProbeIntervalMinutes = 60
+	detail.Keys = []model.ChannelKeyConfig{
+		{Name: "key-a", Key: "sk-amr-a", ProbeToken: "ctrl-a", ProbeAccountID: "ws_alpha", Enabled: true, QuotaGuardPercent: 90},
+		{Name: "key-b", Key: "sk-amr-b", ProbeToken: "ctrl-b", Enabled: true, QuotaGuardPercent: 90},
+		{Name: "key-c", Key: "sk-amr-c", ProbeToken: "ctrl-c", ProbeAccountID: "ws_exhausted", Enabled: true, QuotaGuardPercent: 90},
+	}
+	detail.Models = []string{"claude-sonnet-4"}
+	detail.Grants = []model.ChannelGrantConfig{
+		{ModelName: "claude-sonnet-4", KeyName: "key-a", Protocols: model.ProtocolOpenAIChatCompletion},
+		{ModelName: "claude-sonnet-4", KeyName: "key-b", Protocols: model.ProtocolOpenAIChatCompletion},
+		{ModelName: "claude-sonnet-4", KeyName: "key-c", Protocols: model.ProtocolOpenAIChatCompletion},
+	}
+
+	ch, err := ChannelCreate(detail, admin, ctx)
+	if err != nil {
+		t.Fatalf("ChannelCreate: %v", err)
+	}
+
+	statuses, err := ProbeChannelBalance(ctx, nil, ch.ID, "", admin)
+	if err != nil {
+		t.Fatalf("ProbeChannelBalance: %v", err)
+	}
+	byName := make(map[string]ChannelKeyQuotaStatus, len(statuses))
+	for _, s := range statuses {
+		byName[s.KeyName] = s
+	}
+
+	stA := byName["key-a"]
+	if stA.ProbedError != "" || stA.ProbedBalance == nil || *stA.ProbedBalance != 800 || stA.ProbedLimit == nil || *stA.ProbedLimit != 1000 || stA.ProbedCurrency != "CREDITS" {
+		t.Fatalf("key-a unexpected probe status: %+v", stA)
+	}
+	if stA.ProbedResetAt == nil || !strings.Contains(stA.ProbedDetail, "Plan:pro") || !strings.Contains(stA.ProbedDetail, "5h 80%") || !strings.Contains(stA.ProbedDetail, "7d 90%") {
+		t.Fatalf("key-a detail/reset missing: %+v", stA)
+	}
+
+	stB := byName["key-b"]
+	if stB.ProbedError != "" || stB.ProbedBalance == nil || *stB.ProbedBalance != 300 || stB.ProbedCurrency != "CREDITS" {
+		t.Fatalf("key-b workspace auto-discovery failed: %+v", stB)
+	}
+
+	stC := byName["key-c"]
+	if !stC.Exhausted || stC.ProbedBalance == nil || *stC.ProbedBalance != 0 {
+		t.Fatalf("key-c insufficient fundingCheck must clamp remaining to 0 and mark exhausted: %+v", stC)
+	}
+
+	// Verify quota_balance excludes key-c and prefers key-a (80% left) over key-b (30% left).
+	avail := AvailableChannelKeys(ch.ID)
+	if len(avail) != 2 {
+		t.Fatalf("AvailableChannelKeys = %+v, want only key-a and key-b", avail)
+	}
+	picked := PickChannelKeyForModel(ch.ID, 1, model.KeyRotationQuotaBalance, avail)
+	if picked == nil || picked.Name != "key-a" {
+		t.Fatalf("PickChannelKeyForModel = %+v, want key-a", picked)
+	}
+
+	// Verify ChannelDetailGet masks ProbeToken and ChannelUpdate preserves masked token.
+	gotDetail, err := ChannelDetailGet(ch.ID, admin)
+	if err != nil {
+		t.Fatalf("ChannelDetailGet: %v", err)
+	}
+	for _, k := range gotDetail.Keys {
+		if k.Name == "key-a" {
+			if k.ProbeToken == "ctrl-a" || !IsMaskedChannelSecret(k.ProbeToken) {
+				t.Fatalf("ChannelDetailGet returned unmasked probe_token: %q", k.ProbeToken)
+			}
+		}
+	}
+	gotDetail.MatchRegex = "claude.*"
+	if _, err := ChannelUpdate(&gotDetail, admin, ctx); err != nil {
+		t.Fatalf("ChannelUpdate with masked probe_token: %v", err)
+	}
+	// Re-probing key-a must still succeed with the preserved DB ctrl-a token.
+	reprobed, err := ProbeChannelBalance(ctx, nil, ch.ID, "key-a", admin)
+	if err != nil || len(reprobed) != 3 {
+		t.Fatalf("reprobe after ChannelUpdate failed: err=%v len=%d", err, len(reprobed))
+	}
+	for _, s := range reprobed {
+		if s.KeyName == "key-a" && s.ProbedError != "" {
+			t.Fatalf("key-a lost probe_token across ChannelUpdate: %s", s.ProbedError)
+		}
+	}
+
+	// Simulate an elapsed ProbedResetAt (before 60m interval would otherwise trigger) and ensure scheduled runner re-probes.
+	keys := ChannelKeysByChannel(ch.ID)
+	var keyAID int
+	for _, k := range keys {
+		if k.Name == "key-a" {
+			keyAID = k.ID
+			break
+		}
+	}
+	pastProbedAt := time.Now().Add(-10 * time.Minute)
+	pastResetAt := time.Now().Add(-2 * time.Minute)
+	if err := db.GetDB().Model(&model.ChannelKey{}).Where("id = ?", keyAID).Updates(map[string]any{
+		"probed_at":       &pastProbedAt,
+		"probed_reset_at": &pastResetAt,
+	}).Error; err != nil {
+		t.Fatalf("backdate key-a timestamps: %v", err)
+	}
+	updateChannelKeyBreakerCache(keyAID, func(cached *model.ChannelKey) {
+		cached.ProbedAt = &pastProbedAt
+		cached.ProbedResetAt = &pastResetAt
+	})
+
+	callsBefore := wsAlphaCalls.Load()
+	var factoryCalled atomic.Bool
+	if err := ChannelBalanceProbeScheduledRun(ctx, func(_ model.Channel) (*http.Client, error) {
+		factoryCalled.Store(true)
+		return srv.Client(), nil
+	}); err != nil {
+		t.Fatalf("ChannelBalanceProbeScheduledRun: %v", err)
+	}
+	if !factoryCalled.Load() {
+		t.Fatal("expected ChannelBalanceProbeScheduledRun to invoke clientFactory")
+	}
+	if wsAlphaCalls.Load() <= callsBefore {
+		t.Fatalf("expected overdue ProbedResetAt to trigger re-probe of ws_alpha")
+	}
+
+	// Verify OpenDesign key missing probe_token reports explicit error without aborting.
+	missingDetail := reviewTestDetail("opendesign-missing-token")
+	missingDetail.BaseURL = "https://amr-link.open-design.ai/v1"
+	missingDetail.BalanceProbePreset = model.BalanceProbeOpenDesign
+	missingDetail.Keys = []model.ChannelKeyConfig{{Name: "key-missing", Key: "sk-amr-m", Enabled: true}}
+	missingDetail.Grants = nil
+	chMissing, err := ChannelCreate(missingDetail, admin, ctx)
+	if err != nil {
+		t.Fatalf("ChannelCreate missing token: %v", err)
+	}
+	resMissing, err := ProbeChannelBalance(ctx, nil, chMissing.ID, "", admin)
+	if err != nil || len(resMissing) != 1 || !strings.Contains(resMissing[0].ProbedError, "probe_token") {
+		t.Fatalf("missing probe_token = (err=%v, res=%+v), want probe_token error", err, resMissing)
 	}
 }

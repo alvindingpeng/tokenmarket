@@ -47,6 +47,9 @@ export type ChannelFormState = {
         domain: string;
         enabled: boolean;
         priority?: number;
+        // Per-key control-plane balance probe credentials.
+        probe_token?: string;
+        probe_account_id?: string;
         // Per-key subscription quota guard configuration.
         quota_unit?: QuotaUnit;
         quota_window?: QuotaWindow;
@@ -64,6 +67,8 @@ export type ChannelFormState = {
         probed_used?: number | null;
         probed_currency?: string;
         probed_at?: string | null;
+        probed_reset_at?: string | null;
+        probed_detail?: string;
         probed_error?: string;
         // 以下字段只用于界面展示, 提交时不带。
         //
@@ -208,13 +213,16 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         gemini_project: channel.gemini_project ?? '',
         // 讯飞三项读侧可能缺省, 归一为空串: 表单里处处少判一次 undefined。
         keys: channel.keys.map(({ name, key, enabled, priority, app_id, api_secret, domain,
+            probe_token, probe_account_id,
             quota_unit, quota_window, quota_limit, quota_guard_percent, quota_used_offset,
             quota_anchor_at, quota_strict, quota_secondary_window, quota_secondary_limit, quota_secondary_used_offset,
-            probed_balance, probed_limit, probed_used, probed_currency, probed_at, probed_error,
+            probed_balance, probed_limit, probed_used, probed_currency, probed_at, probed_reset_at, probed_detail, probed_error,
             account_kind, account_platform, account_email, token_expires_at, token_refresh_at, disabled_until }) => ({
             name, savedName: name, key, enabled,
             priority: priority ?? 0,
             app_id: app_id ?? '', api_secret: api_secret ?? '', domain: domain ?? '',
+            probe_token: probe_token ?? '',
+            probe_account_id: probe_account_id ?? '',
             quota_unit: quota_unit ?? 'usd',
             quota_window: quota_window ?? '5h',
             quota_limit: quota_limit ?? 0,
@@ -230,6 +238,8 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
             probed_used,
             probed_currency,
             probed_at,
+            probed_reset_at,
+            probed_detail,
             probed_error,
             // 账号元数据原样带过来供列表展示(见 ChannelFormState.keys 的说明)。
             account_kind, account_platform, account_email, token_expires_at, token_refresh_at, disabled_until,
@@ -315,11 +325,14 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
         // 讯飞三项写侧恒带, 与读侧的可能缺省相反: 后端整体替换凭据, 少带一项会被当作清空。
         keys: state.keys.map(({
             name, key, enabled, priority, app_id, api_secret, domain,
+            probe_token, probe_account_id,
             quota_unit, quota_window, quota_limit, quota_guard_percent, quota_used_offset,
             quota_anchor_at, quota_strict, quota_secondary_window, quota_secondary_limit, quota_secondary_used_offset,
         }) => ({
             name: name.trim(), key: key.trim(), enabled, priority: priority ?? 0,
             app_id: app_id.trim(), api_secret: api_secret.trim(), domain: domain.trim(),
+            probe_token: probe_token?.trim() ?? '',
+            probe_account_id: probe_account_id?.trim() ?? '',
             quota_unit,
             quota_window,
             quota_limit,

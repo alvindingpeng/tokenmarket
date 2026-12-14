@@ -423,6 +423,7 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                                 <SelectItem value="deepseek">{t('balanceProbePresetDeepSeek')}</SelectItem>
                                                 <SelectItem value="moonshot">{t('balanceProbePresetMoonshot')}</SelectItem>
                                                 <SelectItem value="siliconflow">{t('balanceProbePresetSiliconFlow')}</SelectItem>
+                                                <SelectItem value="opendesign">{t('balanceProbePresetOpenDesign')}</SelectItem>
                                                 <SelectItem value="custom">{t('balanceProbePresetCustom')}</SelectItem>
                                             </SelectContent>
                                         </Select>
@@ -446,6 +447,17 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                         </div>
                                     )}
                                 </div>
+                                {state.balance_probe_preset === 'opendesign' && (
+                                    <div className="space-y-2 pt-1">
+                                        <p className="text-xs text-muted-foreground">{t('balanceProbeOpenDesignHint')}</p>
+                                        <Input
+                                            value={state.balance_probe_url}
+                                            onChange={(e) => setState({ ...state, balance_probe_url: e.target.value })}
+                                            placeholder={t('balanceProbeOpenDesignUrlPlaceholder')}
+                                            className="rounded-xl font-mono text-xs"
+                                        />
+                                    </div>
+                                )}
                                 {state.balance_probe_preset === 'custom' && (
                                     <div className="space-y-2 pt-1">
                                         <Input

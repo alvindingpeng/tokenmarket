@@ -66,6 +66,8 @@ type ChannelKeyQuotaStatus struct {
 	ProbedUsed         *float64                     `json:"probed_used,omitempty"`
 	ProbedCurrency     string                       `json:"probed_currency,omitempty"`
 	ProbedAt           *time.Time                   `json:"probed_at,omitempty"`
+	ProbedResetAt      *time.Time                   `json:"probed_reset_at,omitempty"`
+	ProbedDetail       string                       `json:"probed_detail,omitempty"`
 	ProbedError        string                       `json:"probed_error,omitempty"`
 	DisabledUntil      *time.Time                   `json:"disabled_until,omitempty"`
 	ResetAt            *time.Time                   `json:"reset_at,omitempty"`
@@ -400,6 +402,8 @@ func ChannelKeyQuotaSnapshot(key model.ChannelKey, now time.Time) ChannelKeyQuot
 		ProbedUsed:     key.ProbedUsed,
 		ProbedCurrency: key.ProbedCurrency,
 		ProbedAt:       key.ProbedAt,
+		ProbedResetAt:  key.ProbedResetAt,
+		ProbedDetail:   key.ProbedDetail,
 		ProbedError:    key.ProbedError,
 		DisabledUntil:  key.DisabledUntil,
 	}
@@ -489,12 +493,16 @@ func ChannelKeyQuotaSnapshot(key model.ChannelKey, now time.Time) ChannelKeyQuot
 		}
 		status.EffectiveRemaining = math.Min(localRemaining, effectiveProbedRem)
 		status.ResetAt = localReset
+		if status.ResetAt == nil {
+			status.ResetAt = key.ProbedResetAt
+		}
 	case hasProbed:
 		status.Source = "probed"
 		status.HasKnownLimit = hasProbedLimit
 		status.GuardReached = probedGuard
 		status.RemainingRatio = probedRatio
 		status.EffectiveRemaining = effectiveProbedRem
+		status.ResetAt = key.ProbedResetAt
 	case hasLocal:
 		status.Source = "local"
 		status.HasKnownLimit = true
@@ -543,6 +551,7 @@ func validBalanceProbePreset(preset string) bool {
 		model.BalanceProbeDeepSeek,
 		model.BalanceProbeMoonshot,
 		model.BalanceProbeSiliconFlow,
+		model.BalanceProbeOpenDesign,
 		model.BalanceProbeCustom:
 		return true
 	default:
@@ -585,7 +594,8 @@ func timePtrEqual(a, b *time.Time) bool {
 }
 
 func keyQuotaConfigChanged(a, b model.ChannelKeyConfig) bool {
-	return a.QuotaUnit != b.QuotaUnit ||
+	return a.ProbeAccountID != b.ProbeAccountID ||
+		a.QuotaUnit != b.QuotaUnit ||
 		a.QuotaWindow != b.QuotaWindow ||
 		a.QuotaLimit != b.QuotaLimit ||
 		a.QuotaGuardPercent != b.QuotaGuardPercent ||

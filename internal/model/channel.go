@@ -51,6 +51,7 @@ const (
 	BalanceProbeDeepSeek    = "deepseek"
 	BalanceProbeMoonshot    = "moonshot"
 	BalanceProbeSiliconFlow = "siliconflow"
+	BalanceProbeOpenDesign  = "opendesign"
 	BalanceProbeCustom      = "custom"
 )
 
@@ -214,11 +215,15 @@ type ChannelKeyConfig struct {
 	QuotaSecondaryLimit      float64    `json:"quota_secondary_limit,omitempty" gorm:"not null;default:0"`
 	QuotaSecondaryUsedOffset float64    `json:"quota_secondary_used_offset,omitempty" gorm:"not null;default:0"`
 	// Read-only runtime state populated only by active upstream balance probers.
+	ProbeToken     string     `json:"probe_token,omitempty" gorm:"size:1024;not null;default:'';serializer:switchyard_secret_channel_key"`
+	ProbeAccountID string     `json:"probe_account_id,omitempty" gorm:"size:191;not null;default:''"`
 	ProbedBalance  *float64   `json:"probed_balance,omitempty"`
 	ProbedLimit    *float64   `json:"probed_limit,omitempty"`
 	ProbedUsed     *float64   `json:"probed_used,omitempty"`
 	ProbedCurrency string     `json:"probed_currency,omitempty" gorm:"size:16;not null;default:''"`
 	ProbedAt       *time.Time `json:"probed_at,omitempty"`
+	ProbedResetAt  *time.Time `json:"probed_reset_at,omitempty"`
+	ProbedDetail   string     `json:"probed_detail,omitempty" gorm:"size:255;not null;default:''"`
 	ProbedError    string     `json:"probed_error,omitempty" gorm:"size:255;not null;default:''"`
 }
 

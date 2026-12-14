@@ -581,6 +581,8 @@ func normalizeChannelDetail(ctx context.Context, detail *model.ChannelDetail) er
 		}
 		// 凭据两端的空白会被原样拼进认证 Header, 一并去掉。
 		detail.Keys[i].Key = strings.TrimSpace(detail.Keys[i].Key)
+		detail.Keys[i].ProbeToken = strings.TrimSpace(detail.Keys[i].ProbeToken)
+		detail.Keys[i].ProbeAccountID = strings.TrimSpace(detail.Keys[i].ProbeAccountID)
 		detail.Keys[i].QuotaUnit = strings.TrimSpace(detail.Keys[i].QuotaUnit)
 		detail.Keys[i].QuotaWindow = strings.TrimSpace(detail.Keys[i].QuotaWindow)
 		detail.Keys[i].QuotaSecondaryWindow = strings.TrimSpace(detail.Keys[i].QuotaSecondaryWindow)
@@ -1379,6 +1381,7 @@ func channelDetail(channel model.Channel) model.ChannelDetail {
 			cfg := channelKey.ChannelKeyConfig
 			cfg.Key = maskChannelSecret(cfg.Key)
 			cfg.APISecret = maskChannelSecret(cfg.APISecret)
+			cfg.ProbeToken = maskChannelSecret(cfg.ProbeToken)
 			// 探测态是只读运行时状态, 不参与提交(提交侧按名称匹配, 不会写回这几列);
 			// 派生标志在这里算好, 前端才不必自己判断"是否已探到上限"。
 			cfg.ProbeLimited = cfg.ProbeCount >= BreakerProbeLimit
@@ -1470,7 +1473,11 @@ func syncChannelKeysUpsert(tx *gorm.DB, channelID int, requested []model.Channel
 			if IsMaskedChannelSecret(apiSecret) {
 				apiSecret = current.APISecret
 			}
-			if current.Key != key || current.AppID != requestedKey.AppID || current.APISecret != apiSecret || current.Domain != requestedKey.Domain || current.Enabled != requestedKey.Enabled ||
+			probeToken := requestedKey.ProbeToken
+			if IsMaskedChannelSecret(probeToken) {
+				probeToken = current.ProbeToken
+			}
+			if current.Key != key || current.AppID != requestedKey.AppID || current.APISecret != apiSecret || current.ProbeToken != probeToken || current.Domain != requestedKey.Domain || current.Enabled != requestedKey.Enabled ||
 				current.Priority != requestedKey.Priority || keyQuotaConfigChanged(current.ChannelKeyConfig, requestedKey) {
 				anchorAt := resolveUpdatedQuotaAnchor(current.ChannelKeyConfig, requestedKey, time.Now())
 				// map 更新绕过字段序列化器, key 列密文由 gorm 回调按归属绑定生成, Model 必须带上
@@ -1482,6 +1489,8 @@ func syncChannelKeysUpsert(tx *gorm.DB, channelID int, requested []model.Channel
 						"key":                         key,
 						"app_id":                      requestedKey.AppID,
 						"api_secret":                  apiSecret,
+						"probe_token":                 probeToken,
+						"probe_account_id":            requestedKey.ProbeAccountID,
 						"domain":                      requestedKey.Domain,
 						"enabled":                     requestedKey.Enabled,
 						"priority":                    requestedKey.Priority,
@@ -1508,6 +1517,8 @@ func syncChannelKeysUpsert(tx *gorm.DB, channelID int, requested []model.Channel
 		sanitized.ProbedUsed = nil
 		sanitized.ProbedCurrency = ""
 		sanitized.ProbedAt = nil
+		sanitized.ProbedResetAt = nil
+		sanitized.ProbedDetail = ""
 		sanitized.ProbedError = ""
 		if sanitized.QuotaAnchorAt == nil && (sanitized.QuotaUsedOffset > 0 || sanitized.QuotaSecondaryUsedOffset > 0) {
 			now := time.Now()

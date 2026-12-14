@@ -3,12 +3,14 @@ package task
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/alert"
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
 	"github.com/alvindingpeng/switchyard/internal/price"
+	"github.com/alvindingpeng/switchyard/internal/rhttp"
 	"github.com/alvindingpeng/switchyard/internal/update"
 	"github.com/charmbracelet/log"
 )
@@ -476,7 +478,9 @@ func Init() {
 		Fn: func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			return op.ChannelBalanceProbeScheduledRun(ctx)
+			return op.ChannelBalanceProbeScheduledRun(ctx, func(ch model.Channel) (*http.Client, error) {
+				return rhttp.ForChannel(ch.ChannelConfig)
+			})
 		},
 	})
 

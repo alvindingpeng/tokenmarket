@@ -41,6 +41,51 @@ type balanceProbeResult struct {
 	Limit     *float64
 	Used      *float64
 	Currency  string
+	ResetAt   *time.Time
+	Detail    string
+}
+
+// ChannelBalanceProbeScheduledRun periodically probes balances for enabled channels that have a probe interval set.
+func ChannelBalanceProbeScheduledRun(ctx context.Context, clientFactory func(model.Channel) (*http.Client, error)) error {
+	now := time.Now()
+	channels := channelCache.GetAll()
+	for _, ch := range channels {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !ch.Enabled || ch.BalanceProbePreset == "" || ch.BalanceProbeIntervalMinutes <= 0 {
+			continue
+		}
+		interval := time.Duration(ch.BalanceProbeIntervalMinutes) * time.Minute
+		keys := ChannelKeysByChannel(ch.ID)
+		due := false
+		for _, k := range keys {
+			if !k.Enabled || effectiveProbeToken(ch.BalanceProbePreset, k) == "" {
+				continue
+			}
+			resetOverdue := k.ProbedResetAt != nil && !now.Before(*k.ProbedResetAt) && k.ProbedAt != nil && k.ProbedAt.Before(*k.ProbedResetAt)
+			if k.ProbedAt == nil || now.Sub(*k.ProbedAt) >= interval || resetOverdue {
+				due = true
+				break
+			}
+		}
+		if !due {
+			continue
+		}
+		var client *http.Client
+		if clientFactory != nil {
+			var err error
+			client, err = clientFactory(ch)
+			if err != nil {
+				log.Warnf("scheduled balance probe client channel=%d (%s): %v", ch.ID, ch.Name, err)
+				continue
+			}
+		}
+		if err := probeChannelKeys(ctx, client, ch, ""); err != nil {
+			log.Warnf("scheduled balance probe channel=%d (%s): %v", ch.ID, ch.Name, err)
+		}
+	}
+	return nil
 }
 
 // ProbeChannelBalance actively queries upstream balance/subscription APIs for one or all keys of a channel.
@@ -59,37 +104,14 @@ func ProbeChannelBalance(ctx context.Context, httpClient *http.Client, channelID
 	return ChannelKeyQuotaStatusList(channelID, scope)
 }
 
-// ChannelBalanceProbeScheduledRun periodically probes balances for enabled channels that have a probe interval set.
-func ChannelBalanceProbeScheduledRun(ctx context.Context) error {
-	now := time.Now()
-	channels := channelCache.GetAll()
-	for _, ch := range channels {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if !ch.Enabled || ch.BalanceProbePreset == "" || ch.BalanceProbeIntervalMinutes <= 0 {
-			continue
-		}
-		interval := time.Duration(ch.BalanceProbeIntervalMinutes) * time.Minute
-		keys := ChannelKeysByChannel(ch.ID)
-		due := false
-		for _, k := range keys {
-			if !k.Enabled || model.ChannelKeyToken(k) == "" {
-				continue
-			}
-			if k.ProbedAt == nil || now.Sub(*k.ProbedAt) >= interval {
-				due = true
-				break
-			}
-		}
-		if !due {
-			continue
-		}
-		if err := probeChannelKeys(ctx, nil, ch, ""); err != nil {
-			log.Warnf("scheduled balance probe channel=%d (%s): %v", ch.ID, ch.Name, err)
-		}
+func effectiveProbeToken(preset string, k model.ChannelKey) string {
+	if tok := strings.TrimSpace(k.ProbeToken); tok != "" {
+		return tok
 	}
-	return nil
+	if preset == model.BalanceProbeOpenDesign {
+		return ""
+	}
+	return strings.TrimSpace(model.ChannelKeyToken(k))
 }
 
 func probeChannelKeys(ctx context.Context, httpClient *http.Client, ch model.Channel, keyName string) error {
@@ -105,12 +127,16 @@ func probeChannelKeys(ctx context.Context, httpClient *http.Client, ch model.Cha
 			continue
 		}
 		matched++
-		token := strings.TrimSpace(model.ChannelKeyToken(k))
+		token := effectiveProbeToken(ch.BalanceProbePreset, k)
 		if token == "" {
-			saveKeyProbeFailure(ctx, k.ID, "empty key token")
+			if ch.BalanceProbePreset == model.BalanceProbeOpenDesign {
+				saveKeyProbeFailure(ctx, k.ID, "opendesign requires per-key control token (probe_token)")
+			} else {
+				saveKeyProbeFailure(ctx, k.ID, "empty key token")
+			}
 			continue
 		}
-		res, err := probeSingleKey(ctx, httpClient, ch, token)
+		res, err := probeSingleKey(ctx, httpClient, ch, k, token)
 		if err != nil {
 			saveKeyProbeFailure(ctx, k.ID, err.Error())
 			continue
@@ -126,12 +152,18 @@ func probeChannelKeys(ctx context.Context, httpClient *http.Client, ch model.Cha
 func saveKeyProbeSuccess(ctx context.Context, keyID int, res balanceProbeResult) {
 	now := time.Now()
 	rem := math.Max(0, res.Remaining)
+	detail := strings.TrimSpace(res.Detail)
+	if len(detail) > 250 {
+		detail = detail[:247] + "..."
+	}
 	updates := map[string]any{
 		"probed_balance":  &rem,
 		"probed_limit":    res.Limit,
 		"probed_used":     res.Used,
 		"probed_currency": res.Currency,
 		"probed_at":       &now,
+		"probed_reset_at": res.ResetAt,
+		"probed_detail":   detail,
 		"probed_error":    "",
 	}
 	conn := db.GetDB()
@@ -147,6 +179,8 @@ func saveKeyProbeSuccess(ctx context.Context, keyID int, res balanceProbeResult)
 		cached.ProbedUsed = res.Used
 		cached.ProbedCurrency = res.Currency
 		cached.ProbedAt = &now
+		cached.ProbedResetAt = res.ResetAt
+		cached.ProbedDetail = detail
 		cached.ProbedError = ""
 	})
 	resetChannelKeyProbedDelta(keyID)
@@ -253,7 +287,7 @@ func parseJSONFloat(res gjson.Result) (float64, bool) {
 	}
 }
 
-func probeSingleKey(ctx context.Context, client *http.Client, ch model.Channel, token string) (balanceProbeResult, error) {
+func probeSingleKey(ctx context.Context, client *http.Client, ch model.Channel, k model.ChannelKey, token string) (balanceProbeResult, error) {
 	switch ch.BalanceProbePreset {
 	case model.BalanceProbeOneAPI:
 		origin := probeOrigin(ch.BaseURL, "")
@@ -373,6 +407,9 @@ func probeSingleKey(ctx context.Context, client *http.Client, ch model.Channel, 
 		}
 		return balanceProbeResult{Remaining: math.Max(0, bal), Currency: "CNY"}, nil
 
+	case model.BalanceProbeOpenDesign:
+		return probeOpenDesignKey(ctx, client, ch, k, token)
+
 	case model.BalanceProbeCustom:
 		if strings.TrimSpace(ch.BalanceProbeURL) == "" || strings.TrimSpace(ch.BalanceProbePath) == "" {
 			return balanceProbeResult{}, fmt.Errorf("custom balance_probe_url and balance_probe_path are required")
@@ -408,4 +445,205 @@ func probeSingleKey(ctx context.Context, client *http.Client, ch model.Channel, 
 	default:
 		return balanceProbeResult{}, fmt.Errorf("unsupported balance probe preset %q", ch.BalanceProbePreset)
 	}
+}
+
+func openDesignControlOrigin(ch model.Channel) string {
+	raw := strings.TrimSpace(ch.BalanceProbeURL)
+	if raw == "" {
+		return "https://amr-api.open-design.ai"
+	}
+	raw = strings.TrimRight(raw, "/")
+	raw = strings.TrimSuffix(raw, "/api/v1")
+	return raw
+}
+
+func formatOpenDesignWindowLabel(durationSeconds int64, resetMode string) string {
+	switch durationSeconds {
+	case 18000:
+		return "5h"
+	case 86400:
+		return "24h"
+	case 604800:
+		return "7d"
+	}
+	if durationSeconds >= 86400 && durationSeconds%86400 == 0 {
+		return fmt.Sprintf("%dd", durationSeconds/86400)
+	}
+	if durationSeconds >= 3600 && durationSeconds%3600 == 0 {
+		return fmt.Sprintf("%dh", durationSeconds/3600)
+	}
+	if durationSeconds > 0 {
+		return fmt.Sprintf("%ds", durationSeconds)
+	}
+	if mode := strings.TrimSpace(resetMode); mode != "" {
+		return mode
+	}
+	return "window"
+}
+
+func resolveOpenDesignWorkspaceID(ctx context.Context, client *http.Client, origin string, ch model.Channel, k model.ChannelKey, controlKey string) (string, error) {
+	if wsID := strings.TrimSpace(k.ProbeAccountID); wsID != "" {
+		return wsID, nil
+	}
+	wsBody, err := fetchProbeJSON(ctx, client, origin+"/api/v1/workspaces", ch, controlKey)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace: %w", err)
+	}
+	candidates := []gjson.Result{
+		gjson.GetBytes(wsBody, "workspaces"),
+		gjson.GetBytes(wsBody, "data.workspaces"),
+		gjson.GetBytes(wsBody, "data"),
+		gjson.ParseBytes(wsBody),
+	}
+	for _, list := range candidates {
+		if !list.IsArray() {
+			continue
+		}
+		for _, item := range list.Array() {
+			if id := strings.TrimSpace(item.Get("id").String()); id != "" {
+				return id, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("missing workspace id: set probe_account_id or ensure /api/v1/workspaces returns a workspace")
+}
+
+func probeOpenDesignKey(ctx context.Context, client *http.Client, ch model.Channel, k model.ChannelKey, controlKey string) (balanceProbeResult, error) {
+	origin := openDesignControlOrigin(ch)
+	workspaceID, err := resolveOpenDesignWorkspaceID(ctx, client, origin, ch, k, controlKey)
+	if err != nil {
+		return balanceProbeResult{}, err
+	}
+	checkURL := fmt.Sprintf("%s/api/v1/workspaces/%s/billing/funding-check", origin, url.PathEscape(workspaceID))
+	body, err := fetchProbeJSON(ctx, client, checkURL, ch, controlKey)
+	if err != nil {
+		return balanceProbeResult{}, err
+	}
+
+	fundingCheck := strings.TrimSpace(gjson.GetBytes(body, "fundingCheck").String())
+	tier := strings.TrimSpace(gjson.GetBytes(body, "codingPlan.tier").String())
+	walletBal, hasWalletBal := parseJSONFloat(gjson.GetBytes(body, "balanceUsd"))
+
+	var details []string
+	if tier != "" {
+		details = append(details, "Plan:"+tier)
+	}
+
+	windows := gjson.GetBytes(body, "codingPlan.windows")
+	if windows.IsArray() && len(windows.Array()) > 0 {
+		var (
+			bestRatio = math.Inf(1)
+			bestRem   float64
+			bestLimit *float64
+			bestUsed  *float64
+			bestReset *time.Time
+			hasWindow bool
+		)
+		for _, w := range windows.Array() {
+			limit, hasLimit := parseJSONFloat(w.Get("limitCredits"))
+			rem, hasRem := parseJSONFloat(w.Get("remainingCredits"))
+			used, hasUsed := parseJSONFloat(w.Get("usedCredits"))
+			if !hasRem && hasLimit && hasUsed {
+				rem = math.Max(0, limit-used)
+				hasRem = true
+			}
+			if !hasUsed && hasLimit && hasRem {
+				used = math.Max(0, limit-rem)
+				hasUsed = true
+			}
+			if !hasRem {
+				continue
+			}
+			rem = math.Max(0, rem)
+
+			ratio := 1.0
+			if hasLimit && limit > 0 {
+				ratio = math.Min(1, math.Max(0, rem/limit))
+			} else if rem <= 0 {
+				ratio = 0
+			}
+
+			var resetAtPtr *time.Time
+			if rawReset := strings.TrimSpace(w.Get("resetsAt").String()); rawReset != "" {
+				if parsed, parseErr := time.Parse(time.RFC3339Nano, rawReset); parseErr == nil {
+					t := parsed
+					resetAtPtr = &t
+				} else if parsed, parseErr := time.Parse(time.RFC3339, rawReset); parseErr == nil {
+					t := parsed
+					resetAtPtr = &t
+				}
+			}
+
+			label := formatOpenDesignWindowLabel(w.Get("durationSeconds").Int(), w.Get("resetMode").String())
+			if hasLimit && limit > 0 {
+				details = append(details, fmt.Sprintf("%s %.0f%%", label, ratio*100))
+			} else {
+				details = append(details, fmt.Sprintf("%s %.0f cr", label, rem))
+			}
+
+			if !hasWindow || ratio < bestRatio || (ratio == bestRatio && bestLimit != nil && hasLimit && limit < *bestLimit) {
+				hasWindow = true
+				bestRatio = ratio
+				bestRem = rem
+				if hasLimit && limit > 0 {
+					lv := limit
+					bestLimit = &lv
+				} else {
+					bestLimit = nil
+				}
+				if hasUsed {
+					uv := math.Max(0, used)
+					bestUsed = &uv
+				} else {
+					bestUsed = nil
+				}
+				bestReset = resetAtPtr
+			}
+		}
+
+		if hasWalletBal {
+			details = append(details, fmt.Sprintf("Wallet $%.2f", math.Max(0, walletBal)))
+		}
+		if hasWindow {
+			if strings.EqualFold(fundingCheck, "insufficient") {
+				bestRem = 0
+				if bestLimit != nil {
+					usedAll := *bestLimit
+					bestUsed = &usedAll
+				}
+			}
+			return balanceProbeResult{
+				Remaining: bestRem,
+				Limit:     bestLimit,
+				Used:      bestUsed,
+				Currency:  "CREDITS",
+				ResetAt:   bestReset,
+				Detail:    strings.Join(details, " · "),
+			}, nil
+		}
+	}
+
+	if !hasWalletBal {
+		walletBody, wErr := fetchProbeJSON(ctx, client, origin+"/api/v1/wallet/balance", ch, controlKey)
+		if wErr == nil {
+			walletBal, hasWalletBal = parseJSONFloat(gjson.GetBytes(walletBody, "balanceUsd"))
+			if !hasWalletBal {
+				walletBal, hasWalletBal = parseJSONFloat(gjson.GetBytes(walletBody, "balance"))
+			}
+		}
+	}
+	if !hasWalletBal {
+		return balanceProbeResult{}, fmt.Errorf("opendesign funding-check missing codingPlan.windows and balanceUsd")
+	}
+
+	rem := math.Max(0, walletBal)
+	if strings.EqualFold(fundingCheck, "insufficient") {
+		rem = 0
+	}
+	details = append(details, fmt.Sprintf("Wallet $%.2f", math.Max(0, walletBal)))
+	return balanceProbeResult{
+		Remaining: rem,
+		Currency:  "USD",
+		Detail:    strings.Join(details, " · "),
+	}, nil
 }

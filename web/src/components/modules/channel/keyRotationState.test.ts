@@ -129,4 +129,37 @@ describe('key_rotation_strategy 的表单状态', () => {
         expect(next.get(grantKey('gpt-4o', 'key-3'))).toBe((1 << 1) | (1 << 2));
         expect(next.get(grantKey('claude', 'key-3'))).toBe(1 << 3);
     });
+
+    it('OpenDesign 预设与 probe_token / probe_account_id 往返无损', () => {
+        const detail = baseChannel({
+            key_rotation_strategy: 'quota_balance',
+            balance_probe_preset: 'opendesign',
+            balance_probe_url: 'https://amr-api.open-design.ai',
+            balance_probe_interval_minutes: 10,
+            keys: [
+                {
+                    name: 'od-1',
+                    key: 'sk-amr-1',
+                    probe_token: 'ctrl••••abcd',
+                    probe_account_id: 'ws_alpha',
+                    enabled: true,
+                    probed_balance: 800,
+                    probed_limit: 1000,
+                    probed_currency: 'CREDITS',
+                    probed_reset_at: '2026-12-14T12:00:00Z',
+                    probed_detail: 'Plan:pro · 5h 80%',
+                },
+            ],
+        });
+        const state = fromChannel(detail);
+        expect(state.balance_probe_preset).toBe('opendesign');
+        expect(state.keys[0].probe_token).toBe('ctrl••••abcd');
+        expect(state.keys[0].probe_account_id).toBe('ws_alpha');
+        expect(state.keys[0].probed_detail).toBe('Plan:pro · 5h 80%');
+
+        const submitted = toChannelDetail(state, 39);
+        expect(submitted.balance_probe_preset).toBe('opendesign');
+        expect(submitted.keys[0].probe_token).toBe('ctrl••••abcd');
+        expect(submitted.keys[0].probe_account_id).toBe('ws_alpha');
+    });
 });

@@ -119,6 +119,7 @@ func protectSettingMapRow(parsedSchema *schema.Schema, modelValue interface{}, r
 func protectChannelKeyMapRow(parsedSchema *schema.Schema, modelValue interface{}, row map[string]interface{}, isCreate bool) error {
 	keyColumn := secretMapColumn(parsedSchema, row, secretChannelKeyColumn)
 	apiSecretColumn := secretMapColumn(parsedSchema, row, secretChannelKeyAPISecretColumn)
+	probeTokenColumn := secretMapColumn(parsedSchema, row, secretChannelKeyProbeTokenColumn)
 	nameColumn := secretMapColumn(parsedSchema, row, "name")
 	channelIDColumn := secretMapColumn(parsedSchema, row, "channel_id")
 
@@ -153,21 +154,24 @@ func protectChannelKeyMapRow(parsedSchema *schema.Schema, modelValue interface{}
 		}
 	}
 
-	// 全部秘密列(key 与 api_secret)同一套处理: map 写入绕过字段序列化器, 少封一列就有一列明文落库。
+	// 全部秘密列(key、api_secret 与 probe_token)同一套处理: map 写入绕过字段序列化器, 少封一列就有一列明文落库。
 	// 封存绑定带列名(见 secretstore.ChannelKeyColumnBinding), 两列密文互换位置验不过。
 	type secretWrite struct{ mapKey, column string }
-	secretWrites := make([]secretWrite, 0, 2)
+	secretWrites := make([]secretWrite, 0, 3)
 	if keyColumn != "" && row[keyColumn] != nil {
 		secretWrites = append(secretWrites, secretWrite{mapKey: keyColumn, column: secretChannelKeyColumn})
 	}
 	if apiSecretColumn != "" && row[apiSecretColumn] != nil {
 		secretWrites = append(secretWrites, secretWrite{mapKey: apiSecretColumn, column: secretChannelKeyAPISecretColumn})
 	}
-	if !isCreate && (nameColumn != "" || channelIDColumn != "") && secretstore.Active() != nil && len(secretWrites) < 2 {
+	if probeTokenColumn != "" && row[probeTokenColumn] != nil {
+		secretWrites = append(secretWrites, secretWrite{mapKey: probeTokenColumn, column: secretChannelKeyProbeTokenColumn})
+	}
+	if !isCreate && (nameColumn != "" || channelIDColumn != "") && secretstore.Active() != nil && len(secretWrites) < 3 {
 		// 改归属(name/channel_id)会让存量密文的 (channel_id, name) 绑定失效: 每一列秘密都必须
-		// 随行重给、按新归属重封。只给一列就改名/搬移, 另一列留在旧绑定上, 之后读不开 —— 直接拒绝。
+		// 随行重给、按新归属重封。只给部分列就改名/搬移, 另一列留在旧绑定上, 之后读不开 —— 直接拒绝。
 		// 插入没有存量密文, 不受此约束。
-		return fmt.Errorf("refusing to move/rename channel key without re-supplying every secret (key and api_secret): stored ciphertext is bound to (channel_id, name)")
+		return fmt.Errorf("refusing to move/rename channel key without re-supplying every secret (key, api_secret, and probe_token): stored ciphertext is bound to (channel_id, name)")
 	}
 	if len(secretWrites) == 0 {
 		return nil

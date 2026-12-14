@@ -133,7 +133,7 @@ func TestMapUpdateMoveRequiresEverySecret(t *testing.T) {
 
 	// 两个秘密列都重给才允许改名: 新名字下两列都按新归属重封、读得开。
 	if err := db.Model(&identity).Where("id = ?", row.ID).
-		Updates(map[string]any{"name": "renamed", "key": "xf-api-key-2", "api_secret": "xf-api-secret-2"}).Error; err != nil {
+		Updates(map[string]any{"name": "renamed", "key": "xf-api-key-2", "api_secret": "xf-api-secret-2", "probe_token": "xf-probe-token-2"}).Error; err != nil {
 		t.Fatalf("rename with every secret re-supplied: %v", err)
 	}
 	var got model.ChannelKey
@@ -249,5 +249,49 @@ func TestMigrateSealsAPISecretAndToleratesMissingColumn(t *testing.T) {
 	}
 	if third.ChannelKeysEncrypted != 1 {
 		t.Fatalf("stats = %+v, want the remaining key column encrypted", third)
+	}
+}
+
+func TestChannelKeyProbeTokenSealedAtRest(t *testing.T) {
+	setupSecretDB(t, testKEK(1))
+	createTestChannel(t, 7)
+
+	row := model.ChannelKey{ChannelID: 7, ChannelKeyConfig: model.ChannelKeyConfig{
+		Name:           "opendesign-k1",
+		Key:            "sk-amr-inference",
+		ProbeToken:     "amr-control-secret-xyz",
+		ProbeAccountID: "ws_12345",
+		Enabled:        true,
+	}}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatalf("create channel key with probe_token: %v", err)
+	}
+
+	var storedProbeToken string
+	if err := db.Raw("SELECT probe_token FROM channel_keys WHERE id = ?", row.ID).Scan(&storedProbeToken).Error; err != nil {
+		t.Fatalf("raw read probe_token: %v", err)
+	}
+	if !secretstore.IsEnvelope(storedProbeToken) {
+		t.Fatalf("raw probe_token = %q, want sealed envelope", storedProbeToken)
+	}
+	if strings.Contains(storedProbeToken, "amr-control-secret-xyz") {
+		t.Fatalf("raw probe_token leaks plaintext")
+	}
+
+	var got model.ChannelKey
+	if err := db.Where("id = ?", row.ID).First(&got).Error; err != nil {
+		t.Fatalf("read back channel key: %v", err)
+	}
+	if got.ProbeToken != "amr-control-secret-xyz" || got.ProbeAccountID != "ws_12345" {
+		t.Fatalf("read back = %+v", got)
+	}
+
+	// Verify MigrateSecretRows recognizes already-encrypted probe_token without error and clears cleanly via map update.
+	stats, err := MigrateSecretRows(t.Context(), false)
+	if err != nil {
+		t.Fatalf("migrate check: %v", err)
+	}
+	if stats.AlreadyEncrypted != 2 {
+		t.Fatalf("stats.AlreadyEncrypted = %d, want 2 (key + probe_token)", stats.AlreadyEncrypted)
 	}
 }

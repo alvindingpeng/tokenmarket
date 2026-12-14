@@ -72,18 +72,23 @@ func MigrateSecretRows(ctx context.Context, dryRun bool) (SecretMigrationStats, 
 	}
 
 	var keyRows []struct {
-		ID        int
-		ChannelID int
-		Name      string
-		Key       string
-		APISecret string
+		ID         int
+		ChannelID  int
+		Name       string
+		Key        string
+		APISecret  string
+		ProbeToken string
 	}
-	// 老库可能还没有 api_secret 列(只读巡检/尚未跑过补列迁移): 缺列时以空串代入, 只迁 key。
-	secretSelect := "key, api_secret"
-	if !conn.Migrator().HasColumn("channel_keys", "api_secret") {
-		secretSelect = "key, '' AS api_secret"
+	// 老库可能还没有 api_secret / probe_token 列(只读巡检/尚未跑过补列迁移): 缺列时以空串代入。
+	apiSecretExpr := "'' AS api_secret"
+	if conn.Migrator().HasColumn("channel_keys", "api_secret") {
+		apiSecretExpr = "api_secret"
 	}
-	if err := conn.Raw("SELECT id, channel_id, name, " + secretSelect + " FROM channel_keys").Scan(&keyRows).Error; err != nil {
+	probeTokenExpr := "'' AS probe_token"
+	if conn.Migrator().HasColumn("channel_keys", "probe_token") {
+		probeTokenExpr = "probe_token"
+	}
+	if err := conn.Raw("SELECT id, channel_id, name, key, " + apiSecretExpr + ", " + probeTokenExpr + " FROM channel_keys").Scan(&keyRows).Error; err != nil {
 		return stats, fmt.Errorf("read channel keys for secret migration: %w", err)
 	}
 	type keyUpdate struct {
@@ -104,7 +109,7 @@ func MigrateSecretRows(ctx context.Context, dryRun bool) (SecretMigrationStats, 
 			column    string
 			value     string
 			skipEmpty bool
-		}{{column: "key", value: row.Key}, {column: "api_secret", value: row.APISecret, skipEmpty: true}} {
+		}{{column: "key", value: row.Key}, {column: "api_secret", value: row.APISecret, skipEmpty: true}, {column: "probe_token", value: row.ProbeToken, skipEmpty: true}} {
 			if secretColumn.skipEmpty && secretColumn.value == "" {
 				continue
 			}

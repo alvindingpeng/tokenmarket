@@ -38,7 +38,7 @@ type CustomHeader = {
 
 export type QuotaUnit = '' | 'usd' | 'tokens' | 'requests';
 export type QuotaWindow = '' | '5h' | '24h' | '7d' | 'monthly' | 'total';
-export type BalanceProbePreset = '' | 'oneapi' | 'openrouter' | 'deepseek' | 'moonshot' | 'siliconflow' | 'custom';
+export type BalanceProbePreset = '' | 'oneapi' | 'openrouter' | 'deepseek' | 'moonshot' | 'siliconflow' | 'opendesign' | 'custom';
 
 export type ChannelKeyQuotaWindowStatus = {
     window: string;
@@ -71,6 +71,8 @@ export type ChannelKeyQuotaStatus = {
     probed_used?: number | null;
     probed_currency?: string;
     probed_at?: string | null;
+    probed_reset_at?: string | null;
+    probed_detail?: string;
     probed_error?: string;
     disabled_until?: string | null;
     reset_at?: string | null;
@@ -104,6 +106,9 @@ export type ChannelKey = {
     breaker_trips?: number;
     // error_count 是熔断前的连续错误数(熔断触发时会清零), 不是累计错误总数。
     error_count?: number;
+    // Per-key control-plane balance probe credentials (optional; e.g. OpenDesign controlKey & workspaceId).
+    probe_token?: string;
+    probe_account_id?: string;
     // Per-key subscription quota guard configuration.
     quota_unit?: QuotaUnit;
     quota_window?: QuotaWindow;
@@ -121,6 +126,8 @@ export type ChannelKey = {
     probed_used?: number | null;
     probed_currency?: string;
     probed_at?: string | null;
+    probed_reset_at?: string | null;
+    probed_detail?: string;
     probed_error?: string;
 };
 

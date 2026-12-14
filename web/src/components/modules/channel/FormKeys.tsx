@@ -26,6 +26,22 @@ function maskKey(key: string) {
     return key.length <= 8 ? '••••••••' : `${key.slice(0, 3)}••••${key.slice(-4)}`;
 }
 
+function isMaskedSecret(v?: string) {
+    return Boolean(v && v.includes('••••'));
+}
+
+function formatProbedSummary(live: ChannelKeyQuotaStatus) {
+    if (live.probed_balance === undefined || live.probed_balance === null) return '';
+    if (live.probed_currency === 'CREDITS') {
+        if (live.probed_limit && live.probed_limit > 0) {
+            return `${Math.round(live.probed_balance)} / ${Math.round(live.probed_limit)} cr (${Math.round(live.remaining_ratio * 100)}%)`;
+        }
+        return `${Math.round(live.probed_balance)} cr`;
+    }
+    const cur = live.probed_currency && live.probed_currency !== 'USD' ? `${live.probed_currency} ` : '$';
+    return `${cur}${live.probed_balance.toFixed(2)}`;
+}
+
 // KeyDraft 是正在编辑的那一份凭据草稿; 讯飞三项对通用渠道恒为空, 填不填都不影响提交。
 type KeyDraft = { name: string; key: string; app_id: string; api_secret: string; domain: string };
 
@@ -165,6 +181,8 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
                     quota_secondary_window: '',
                     quota_secondary_limit: 0,
                     quota_secondary_used_offset: 0,
+                    probe_token: '',
+                    probe_account_id: '',
                 },
             ],
             grants,
@@ -194,10 +212,13 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
             );
         }
         if (hasProbed && live?.probed_balance !== undefined && live.probed_balance !== null) {
-            const cur = live.probed_currency && live.probed_currency !== 'USD' ? `${live.probed_currency} ` : '$';
+            const label = live.probed_currency === 'CREDITS' && live.probed_limit && live.probed_limit > 0
+                ? `${Math.round(live.remaining_ratio * 100)}%`
+                : formatProbedSummary(live);
+            const tip = live.probed_detail || formatProbedSummary(live);
             return (
-                <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums ${badgeClass}`}>
-                    {cur}{live.probed_balance.toFixed(2)}
+                <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums ${badgeClass}`} title={tip}>
+                    {label}
                 </span>
             );
         }
@@ -563,7 +584,43 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
                                         )}
                                     </div>
 
-                                    {live?.configured && (
+                                    {state.balance_probe_preset !== '' && (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                                            <div className="space-y-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <Label className="text-[11px] text-muted-foreground">{t('probeTokenLabel')}</Label>
+                                                    {(channelKey.probe_token ?? '') !== '' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateKeyField(channelKey.name, { probe_token: '' })}
+                                                            className="text-[11px] text-muted-foreground hover:text-destructive underline"
+                                                        >
+                                                            {t('probeTokenClear')}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <Input
+                                                    type="password"
+                                                    autoComplete="off"
+                                                    value={isMaskedSecret(channelKey.probe_token) ? '' : (channelKey.probe_token ?? '')}
+                                                    onChange={(e) => updateKeyField(channelKey.name, { probe_token: e.target.value })}
+                                                    placeholder={isMaskedSecret(channelKey.probe_token) ? t('probeTokenSavedPlaceholder') : t('probeTokenPlaceholder')}
+                                                    className="h-8 rounded-lg font-mono text-xs"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-[11px] text-muted-foreground">{t('probeAccountIdLabel')}</Label>
+                                                <Input
+                                                    value={channelKey.probe_account_id ?? ''}
+                                                    onChange={(e) => updateKeyField(channelKey.name, { probe_account_id: e.target.value })}
+                                                    placeholder={t('probeAccountIdPlaceholder')}
+                                                    className="h-8 rounded-lg font-mono text-xs"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {(live?.configured || live?.probed_error) && (
                                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-background/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
                                             {live.primary && (
                                                 <span>
@@ -587,9 +644,15 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
                                             {live.probed_balance !== undefined && live.probed_balance !== null && !live.probed_error && (
                                                 <span>
                                                     {t('quotaLiveProbed', {
-                                                        balance: `${live.probed_currency && live.probed_currency !== 'USD' ? `${live.probed_currency} ` : '$'}${live.probed_balance.toFixed(2)}`,
+                                                        balance: formatProbedSummary(live),
                                                     })}
+                                                    {!live.primary && (live.probed_reset_at || live.reset_at)
+                                                        ? ` · ${t('quotaResetIn', { time: formatResetCountdown(live.probed_reset_at || live.reset_at) || 'soon' })}`
+                                                        : ''}
                                                 </span>
+                                            )}
+                                            {live.probed_detail && !live.probed_error && (
+                                                <span className="text-foreground/80">{live.probed_detail}</span>
                                             )}
                                             {live.probed_error && (
                                                 <span className="text-destructive">{live.probed_error}</span>
