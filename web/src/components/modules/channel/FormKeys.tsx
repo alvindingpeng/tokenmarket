@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, Pencil, Check, RefreshCw, ShieldCheck, Activity, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Pencil, Check, RefreshCw, ShieldCheck, Activity, RotateCcw, CalendarCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
 import {
@@ -9,6 +9,7 @@ import {
     type QuotaUnit,
     type QuotaWindow,
 } from '@/api/channel';
+import { usePluginCheckin, usePluginProviders } from '@/api/plugin';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,6 +21,7 @@ import { grantKey, inheritChannelGrantsForNewKey, type ChannelFormState } from '
 import { AccountImport } from './AccountImport';
 import { AccountImportBatch } from './AccountImportBatch';
 import { AccountIdentity, AccountStateBadge } from './AccountBadge';
+import { PluginSignInDialog } from './PluginSignInDialog';
 
 // maskKey 显示凭据尾部, 其余以点替代; 过短的秘密连首尾都遮不住, 整条掩掉。
 function maskKey(key: string) {
@@ -82,6 +84,9 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
     const { probe, pendingKey } = useModelProbe();
     const { data: quotaStatuses } = useChannelQuotaStatus(channelId, channelId !== undefined && channelId > 0);
     const probeBalance = useProbeChannelBalance();
+    const pluginProvidersQuery = usePluginProviders(state.dialect === 'plugin');
+    const selectedPluginProvider = (pluginProvidersQuery.data ?? []).find((p) => p.id === state.sub_platform);
+    const pluginCheckin = usePluginCheckin();
     // editing 用凭据名而不是下标定位: 名字是渠道内唯一标识, 删除其他行时不会错位到别的凭据上。
     const [editing, setEditing] = useState<string | null>(null);
     const [quotaOpenKey, setQuotaOpenKey] = useState<string | null>(null);
@@ -90,7 +95,9 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
     const statusByKeyName = new Map<string, ChannelKeyQuotaStatus>(
         (quotaStatuses ?? []).map((item) => [item.key_name, item]),
     );
-    const canProbeBalance = channelId !== undefined && channelId > 0 && state.balance_probe_preset !== '';
+    const canProbeBalance = channelId !== undefined && channelId > 0 && (
+        state.balance_probe_preset !== '' || (state.dialect === 'plugin' && Boolean(selectedPluginProvider?.has_usage))
+    );
 
     const runBalanceProbe = (keyName?: string) => {
         if (!canProbeBalance || !channelId) return;
@@ -260,7 +267,15 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
                         </Button>
                     )}
                     {/* 导入账号只在编辑已存在的渠道时出现: 新建渠道还没有可写的凭据表。 */}
-                    {channelId !== undefined && (
+                    {channelId !== undefined && state.dialect === 'plugin' && state.sub_platform && (
+                        <PluginSignInDialog
+                            channelId={channelId}
+                            providerId={state.sub_platform}
+                            existingKeyNames={state.keys.map((k) => k.name)}
+                            onImported={onAccountImported}
+                        />
+                    )}
+                    {channelId !== undefined && state.dialect !== 'plugin' && (
                         <div className="flex items-center gap-1">
                             {/* 方言一并传下去: 导入弹层据此在选平台时就拦住"这个渠道不收这个平台"的错误,
                                 而不是让它在转发期以 403 + 30 分钟熔断的形式发作。 */}
@@ -380,6 +395,28 @@ export function FormKeys({ state, setState, channelId, onAccountImported }: {
                                     tip={t('quotaProbeOne')}
                                 >
                                     <Activity className={`size-4 ${probeBalance.isPending ? 'animate-pulse' : ''}`} />
+                                </IconButton>
+                            )}
+                            {channelId !== undefined && state.dialect === 'plugin' && selectedPluginProvider?.has_checkin && (
+                                <IconButton
+                                    onClick={() =>
+                                        pluginCheckin.mutate(
+                                            { channel_id: channelId, key_name: channelKey.savedName ?? channelKey.name },
+                                            {
+                                                onSuccess: (res) => {
+                                                    const first = res[0];
+                                                    if (first && !first.ok) toast.error(first.message || t('pluginCheckinDone'));
+                                                    else toast.success(first?.message || t('pluginCheckinDone'));
+                                                },
+                                                onError: (e) => toast.error(e.message),
+                                            },
+                                        )
+                                    }
+                                    disabled={pluginCheckin.isPending}
+                                    className="size-8"
+                                    tip={t('pluginCheckinBtn')}
+                                >
+                                    <CalendarCheck className="size-4" />
                                 </IconButton>
                             )}
                             {/* 逐条凭据探测: 各凭据在上游被授权的模型不同, 需按凭据分别取回。 */}

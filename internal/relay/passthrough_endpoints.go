@@ -269,6 +269,9 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 				roundCtx, cancelRoundCause := context.WithCancelCause(ctx)
 				roundTiming := &rhttp.ConnTiming{}
 				roundCtx = rhttp.WithTiming(roundCtx, roundTiming)
+				if channel.Dialect == model.DialectPlugin {
+					roundCtx = withPluginRoundContext(roundCtx, *channelKey, grant.ChannelModel.Name, wantProtocol)
+				}
 				cancelRound := func() { cancelRoundCause(context.Canceled) }
 				request.startRound(cancelRound, channel.Name+" · "+channelKey.Name, grant.ChannelModel.Name, wantProtocol,
 					channel.ID, channel.UserID, channel.ShareCode, grant.ChannelModel.SupplyPrice, grant.ChannelModel.PriceCurrency, item.ID)

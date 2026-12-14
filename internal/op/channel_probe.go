@@ -57,6 +57,10 @@ func ProbeChannelKey(client *http.Client, target model.ChannelConfig, channelKey
 // 实测 project 为空会得到 403 SUBSCRIPTION_REQUIRED, 而该错误看不出缺的是 project。
 // 因此探测拿到它就顺手回写渠道, 让转发链路读得到。
 func ProbeChannelKeyWithProject(client *http.Client, target model.ChannelConfig, channelKey model.ChannelKey, ctx context.Context) ([]model.ChannelFetchModel, string, error) {
+	if target.Dialect == model.DialectPlugin {
+		models, err := probePluginChannelModels(ctx, target, channelKey)
+		return models, "", err
+	}
 	if target.Dialect == model.DialectGeminiCLI || target.Dialect.Subscribable() {
 		target.BaseURL = strings.TrimSpace(target.BaseURL)
 		target.GeminiProject = strings.TrimSpace(target.GeminiProject)
@@ -85,8 +89,12 @@ func ProbeChannelModels(client *http.Client, target model.ChannelConfig, key, ap
 	target.GeminiProject = strings.TrimSpace(target.GeminiProject)
 	// 订阅渠道的调用信息由平台描述提供, 地址可以留空(如 Gemini 分支用 GeminiCLIBases 的内置默认值)。
 	// 其余方言仍然要求地址: 它们没有任何内置默认值, 空地址只会让请求打到空 URL 上。
-	if target.BaseURL == "" && !target.Dialect.Subscribable() {
+	if target.BaseURL == "" && !target.Dialect.AllowsEmptyBaseURL() {
 		return nil, ErrProbeBaseURLRequired
+	}
+
+	if target.Dialect == model.DialectPlugin {
+		return probePluginChannelModels(ctx, target, model.ChannelKey{ChannelKeyConfig: model.ChannelKeyConfig{Key: key}})
 	}
 
 	// 客户端由调用方按代理配置构建(编辑表单与自动添加共用), 本函数只管探测与合并。

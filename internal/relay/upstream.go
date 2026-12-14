@@ -41,22 +41,34 @@ type upstreamResponse struct {
 // egress 非空时由出口池决定本轮走哪条线路, 渠道自身的代理配置不再参与 ——
 // 出口是"更具体的配置", 两者同时生效会让人分不清流量到底从哪出去。
 func resolveUpstreamClient(channel model.Channel, egress model.ChannelEgress) (*http.Client, error) {
+	var (
+		client *http.Client
+		err    error
+	)
 	if egress.ID != 0 {
 		switch egress.Kind {
 		case model.EgressKindDirect:
-			return rhttp.Direct()
+			client, err = rhttp.Direct()
 		default:
-			return rhttp.Shared(egress.URL)
+			client, err = rhttp.Shared(egress.URL)
+		}
+	} else {
+		switch {
+		case !channel.Proxy:
+			client, err = rhttp.Direct()
+		case channel.ChannelProxy == "":
+			client, err = rhttp.Proxy()
+		default:
+			client, err = rhttp.Shared(channel.ChannelProxy)
 		}
 	}
-	switch {
-	case !channel.Proxy:
-		return rhttp.Direct()
-	case channel.ChannelProxy == "":
-		return rhttp.Proxy()
-	default:
-		return rhttp.Shared(channel.ChannelProxy)
+	if err != nil {
+		return nil, err
 	}
+	if channel.Dialect == model.DialectPlugin {
+		return wrapPluginHTTPClient(client, channel, egress), nil
+	}
+	return client, nil
 }
 
 // sendPassthrough 以同协议透传方式请求上游, 取得的响应无需转换即可回给客户端。

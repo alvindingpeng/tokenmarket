@@ -923,6 +923,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 前者走 client.Do, 后者走 pipeline, 都使用这个 ctx 发起请求。
 			roundTiming := &rhttp.ConnTiming{}
 			roundCtx = rhttp.WithTiming(roundCtx, roundTiming)
+			if channel.Dialect == model.DialectPlugin {
+				roundCtx = withPluginRoundContext(roundCtx, *channelKey, channelModel.Name, targetProtocol)
+			}
 			// 人工中止和本轮完成都使用普通 canceled 原因, 超时回调则写入具体的超时错误。
 			cancelRound := func() {
 				cancelRoundCause(context.Canceled)

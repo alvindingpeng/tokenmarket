@@ -90,7 +90,11 @@ func probeBreakerGrant(ctx context.Context, channel model.Channel, grant model.C
 	}
 	// Conversion executes the existing outbound transformer, including HTTP signing, and
 	// the normal egress/proxy/SSRF-protected client. No billing/route state is created.
-	result, err := sendConverted(ctx, llm.APIFormatOpenAIChatCompletion, raw, channel, egress, outbound, false)
+	probeCtx := ctx
+	if channel.Dialect == model.DialectPlugin && grant.ChannelKey != nil && grant.ChannelModel != nil {
+		probeCtx = withPluginRoundContext(ctx, *grant.ChannelKey, grant.ChannelModel.Name, protocol)
+	}
+	result, err := sendConverted(probeCtx, llm.APIFormatOpenAIChatCompletion, raw, channel, egress, outbound, false)
 	if err != nil {
 		return fmt.Errorf("breaker upstream probe failed")
 	}

@@ -484,6 +484,18 @@ func Init() {
 		},
 	})
 
+	// 插件每日签到: 对支持 auth.checkin 的已启用插件渠道凭据执行周期签到。
+	Define(Spec{
+		Name:       TaskPluginDailyCheckin,
+		Interval:   fixedInterval(6 * time.Hour),
+		RunOnStart: false,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			return op.PluginDailyCheckinScheduledRun(ctx)
+		},
+	})
+
 	// 工单自动关闭: resolved 停留满 3 天的工单自动转 closed(状态机里"用户确认 / 3 天自动关闭"),
 	// 按 resolved_at 计时(回复不重置窗口), 关闭时通知工单主人, 用户可重新打开。
 	// 每小时扫一次; 启动即跑以补上停机期间跨过阈值的工单。

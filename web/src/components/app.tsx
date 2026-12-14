@@ -28,6 +28,7 @@ const Market = lazy(() => pageImports.market().then((module) => ({ default: modu
 const Playground = lazy(() => pageImports.playground().then((module) => ({ default: module.Playground })));
 const Channel = lazy(() => pageImports.channel().then((module) => ({ default: module.Channel })));
 const Accounts = lazy(() => pageImports.accounts().then((module) => ({ default: module.Accounts })));
+const Plugins = lazy(() => pageImports.plugins().then((module) => ({ default: module.Plugins })));
 const Group = lazy(() => pageImports.group().then((module) => ({ default: module.Group })));
 const Model = lazy(() => pageImports.model().then((module) => ({ default: module.Model })));
 const Ops = lazy(() => pageImports.ops());
@@ -209,6 +210,7 @@ export function AppContainer() {
                                 {visibleItem === 'apikey' && <Apikey />}
                                 {visibleItem === 'channel' && <Channel />}
                                 {visibleItem === 'accounts' && <Accounts />}
+                                {visibleItem === 'plugins' && <Plugins />}
                                 {visibleItem === 'group' && <Group />}
                                 {visibleItem === 'model' && <Model />}
                                 {visibleItem === 'log' && <Log />}

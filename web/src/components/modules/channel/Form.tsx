@@ -10,6 +10,7 @@ import {
     useUpdateChannel,
     useSubPlatforms,
 } from '@/api/channel';
+import { usePluginProviders } from '@/api/plugin';
 import { CHANNEL_PRESETS, type ChannelPreset } from '@/lib/channel-presets';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
 import { Button } from '@/components/ui/button';
@@ -91,10 +92,15 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
     // 订阅渠道的调用信息由平台描述提供, 地址与凭据都不在这里填, 因此这两项必填对它不适用。
     // 只按方言放开, 不按"看起来像订阅"判断: 靠猜会让普通渠道悄悄失去必填, 空地址请求极难排查。
     const isSubscription = state.dialect === 'subscription';
+    const isPlugin = state.dialect === 'plugin';
+    const exemptBaseAndEmpty = isSubscription || isPlugin;
     // 平台清单来自后端, 前端不硬编码: 后端加平台只要写个 Go 文件, 下拉里自然就有。
     const subPlatformQuery = useSubPlatforms();
     const subPlatformList = subPlatformQuery.data ?? [];
     const selectedSubPlatform = subPlatformList.find((p) => p.id === state.sub_platform);
+    const pluginProvidersQuery = usePluginProviders(isPlugin);
+    const pluginProviders = pluginProvidersQuery.data ?? [];
+    const selectedPluginProvider = pluginProviders.find((p) => p.id === state.sub_platform);
     // 缺项逐条列在保存按钮旁: 按钮点不动时要能看到缺什么, 免得对着一个无反应的按钮无从下手。
     // 判定逻辑在 state.ts 的 channelSaveBlockers: 抽成纯函数才能被测到。
     // 订阅渠道"模型与凭据都不必填"这条规则如果只写在这里, 回退时只能靠手点按钮才会发现 ——
@@ -103,6 +109,7 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
     const saveBlockers = blockers.map((blocker) => {
         switch (blocker.reason) {
             case 'name': return t('saveBlockedName');
+            case 'sub_platform': return t('saveBlockedSubPlatform');
             case 'base_url': return t('saveBlockedBaseUrl');
             case 'paths': return t('saveBlockedPaths');
             case 'no_keys': return t('saveBlockedNoKeys');
@@ -253,13 +260,50 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                     )}
                                 </div>
                             )}
+                            {isPlugin && (
+                                <div className="space-y-2">
+                                    <Label htmlFor={`${idPrefix}-plugin-provider`}>{t('pluginProvider')}</Label>
+                                    <select
+                                        id={`${idPrefix}-plugin-provider`}
+                                        value={state.sub_platform}
+                                        onChange={(e) => {
+                                            const picked = pluginProviders.find((p) => p.id === e.target.value);
+                                            setState({
+                                                ...state,
+                                                sub_platform: e.target.value,
+                                                base_url: '',
+                                                name: state.name.trim() === '' && picked ? picked.name : state.name,
+                                            });
+                                        }}
+                                        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+                                        required
+                                    >
+                                        <option value="">{t('pluginProviderPlaceholder')}</option>
+                                        {pluginProviders.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.name} ({p.id})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {pluginProviders.length === 0 && !pluginProvidersQuery.isLoading && (
+                                        <p className="text-xs text-amber-600 dark:text-amber-400">{t('pluginProviderEmpty')}</p>
+                                    )}
+                                    {selectedPluginProvider && (
+                                        <p className="text-xs text-muted-foreground">
+                                            {t('pluginBaseUrlHint')}
+                                            {selectedPluginProvider.has_usage ? ` · ${t('pluginSupportsUsage')}` : ''}
+                                            {selectedPluginProvider.has_checkin ? ` · ${t('pluginSupportsCheckin')}` : ''}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                             {/*
-                              * 订阅渠道也允许改地址(自建中转、企业专线), 只是不再是必填。
+                              * 订阅/插件渠道也允许改地址(自建中转、企业专线), 只是不再是必填。
                               * 藏起整个输入框会让这类用户无处可改, 与"平台描述是默认值不是强制值"矛盾。
                               */}
                             <div className="space-y-2">
                                 <Label htmlFor={`${idPrefix}-base-url`}>
-                                    {isSubscription ? t('baseUrlOptional') : t('baseUrl')}
+                                    {exemptBaseAndEmpty ? t('baseUrlOptional') : t('baseUrl')}
                                 </Label>
                                 <Input
                                     id={`${idPrefix}-base-url`}
@@ -267,8 +311,8 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                     value={state.base_url}
                                     onChange={(e) => setState({ ...state, base_url: e.target.value })}
                                     className="rounded-xl"
-                                    placeholder={isSubscription ? selectedSubPlatform?.base_url : undefined}
-                                    required={!isSubscription}
+                                    placeholder={isSubscription ? selectedSubPlatform?.base_url : isPlugin ? selectedPluginProvider?.base_url : undefined}
+                                    required={!exemptBaseAndEmpty}
                                 />
                             </div>
                             {/* 协议路径组(含视频基路径)独立成组件: 整张表单要挂在弹窗 Provider 上,

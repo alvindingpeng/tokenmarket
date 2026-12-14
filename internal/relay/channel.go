@@ -73,19 +73,23 @@ func buildOutbound(channel model.Channel, grant model.ChannelGrant, channelKey m
 	// 统一走 channelKeyTokenOf: 转发路径不触发刷新(刷新是网络调用, 而 auth.APIKeyProvider.Get
 	// 是同步且不返回 error 的), 令牌由定时任务提前刷好放在缓存里。
 	key := auth.NewStaticKeyProvider(channelKeyTokenOf(channelKey))
+	effectiveBaseURL := channel.BaseURL
+	if channel.Dialect == model.DialectPlugin && strings.TrimSpace(effectiveBaseURL) == "" {
+		effectiveBaseURL = pluginPlaceholderOrigin
+	}
 	switch protocol {
 	case model.ProtocolOpenAIChatCompletion:
-		outbound, err := openai.NewOutboundTransformerWithConfig(&openai.Config{PlatformType: openai.PlatformOpenAI, BaseURL: channel.BaseURL, EndpointPath: channel.OpenAIChatCompletionPath, APIKeyProvider: key})
+		outbound, err := openai.NewOutboundTransformerWithConfig(&openai.Config{PlatformType: openai.PlatformOpenAI, BaseURL: effectiveBaseURL, EndpointPath: channel.OpenAIChatCompletionPath, APIKeyProvider: key})
 		if err == nil && channel.Dialect == model.DialectXunfei && xfyun.HTTPSigningRequired(channel.BaseURL, channelKey.APISecret) {
 			// 讯飞 MaaS 的 HTTP 接口只认 APIKey/APISecret 的 V2 签名鉴权, 装签名包装器把 Bearer 换成签名头。
 			return xfyun.NewHTTPSigningOutbound(outbound, xfyun.Credentials{APIKey: channelKey.Key, APISecret: channelKey.APISecret}), protocol, passthrough, nil
 		}
 		return outbound, protocol, passthrough, err
 	case model.ProtocolOpenAIResponse:
-		outbound, err := responses.NewOutboundTransformerWithConfig(&responses.Config{BaseURL: channel.BaseURL, EndpointPath: channel.OpenAIResponsePath, APIKeyProvider: key})
+		outbound, err := responses.NewOutboundTransformerWithConfig(&responses.Config{BaseURL: effectiveBaseURL, EndpointPath: channel.OpenAIResponsePath, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	case model.ProtocolAnthropicMessage:
-		outbound, err := anthropic.NewOutboundTransformerWithConfig(&anthropic.Config{Type: anthropic.PlatformDirect, BaseURL: channel.BaseURL, EndpointPath: channel.AnthropicMessagePath, APIKeyProvider: key})
+		outbound, err := anthropic.NewOutboundTransformerWithConfig(&anthropic.Config{Type: anthropic.PlatformDirect, BaseURL: effectiveBaseURL, EndpointPath: channel.AnthropicMessagePath, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	case model.ProtocolOpenAIImage:
 		// 生成与编辑是两个不同的请求路径; openai 出站会根据入站 APIFormat 自动生成 /v1/images/generations
@@ -97,12 +101,12 @@ func buildOutbound(channel model.Channel, grant model.ChannelGrant, channelKey m
 		case llm.APIFormatOpenAIImageGeneration:
 			endpointPath = channel.OpenAIImageGenerationPath
 		}
-		outbound, err := openai.NewOutboundTransformerWithConfig(&openai.Config{PlatformType: openai.PlatformOpenAI, BaseURL: channel.BaseURL, EndpointPath: endpointPath, APIKeyProvider: key})
+		outbound, err := openai.NewOutboundTransformerWithConfig(&openai.Config{PlatformType: openai.PlatformOpenAI, BaseURL: effectiveBaseURL, EndpointPath: endpointPath, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	case model.ProtocolOpenAIVideo:
 		// 视频出站由转换器在 BaseURL 之后自行拼接 /videos(创建) 与 /videos/{id}(查询/删除), 不接受 EndpointPath,
 		// 因此把渠道的基路径并入 BaseURL 一并交给转换器, 而不是走上面几个协议的路径字段。
-		baseURL := strings.TrimSuffix(channel.BaseURL, "/") + channel.OpenAIVideoBasePath
+		baseURL := strings.TrimSuffix(effectiveBaseURL, "/") + channel.OpenAIVideoBasePath
 		outbound, err := openai.NewOutboundTransformerWithConfig(&openai.Config{PlatformType: openai.PlatformOpenAI, BaseURL: baseURL, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	case model.ProtocolXunfeiSparkWS:

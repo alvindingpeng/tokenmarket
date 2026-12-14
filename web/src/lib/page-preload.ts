@@ -7,6 +7,7 @@ export const pageImports = {
     playground: () => import('@/components/modules/playground'),
     channel: () => import('@/components/modules/channel'),
     accounts: () => import('@/components/modules/accounts'),
+    plugins: () => import('@/components/modules/plugins'),
     group: () => import('@/components/modules/group'),
     model: () => import('@/components/modules/model'),
     ops: () => import('@/components/modules/ops'),

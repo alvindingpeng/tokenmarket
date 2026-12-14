@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "package": "@magpie-community/opencode-opendesign-auth",
+      "name": "Open Design",
+      "icon": "https://open-design.ai/favicon.svg",
+      "providers": ["opendesign"],
+      "community": true,
+      "summary": {
+        "en": "Open Design Cloud (Design Plan): device sign-in, chat models, native media models, and 5-hour / 7-day credit windows.",
+        "zh": "Open Design Cloud（Design Plan）：设备码一键登录自动获取双密钥、对话与原生视频模型，以及 5 小时与 7 天额度窗口探测。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-zcode-auth",
+      "name": "ZCode (GLM Coding Plan)",
+      "providers": ["zcode"],
+      "community": true,
+      "summary": {
+        "en": "Z.ai and Zhipu GLM Coding Plan, team seats, free Start Plan and daily ZCode activity check-in.",
+        "zh": "Z.ai 与智谱 GLM Coding Plan，支持团队席位、免费 Start Plan 与每日签到领取活动包。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-qoder-auth",
+      "name": "Qoder · 千问办公",
+      "providers": ["qoder", "qoder-cn", "qoder-team", "qwenwork", "qwenwork-enterprise"],
+      "community": true,
+      "summary": {
+        "en": "Qoder subscription (global qoder.com & China qoder.cn) with Qoder device sign-in and quota tracking.",
+        "zh": "Qoder 订阅（国际版 qoder.com 与国内版 qoder.cn 阿里云/手机登录），支持设备码授权与额度追踪。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-copilot-auth",
+      "name": "GitHub Copilot",
+      "providers": ["github-copilot"],
+      "community": true,
+      "summary": {
+        "en": "GitHub Copilot for GitHub.com and GitHub Enterprise with device sign-in and premium request / credit quota.",
+        "zh": "GitHub Copilot（含 GitHub Enterprise）：支持设备码登录，显示高级请求与积分剩余额度及重置时间。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-minimax-auth",
+      "name": "MiniMax Code",
+      "providers": ["minimax-code", "minimax-code-global"],
+      "community": true,
+      "summary": {
+        "en": "MiniMax Code credits and M Plan with device login and multi-region quota tracking.",
+        "zh": "MiniMax Code 积分与 M Plan，支持设备码登录与国内外双区额度探测。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-atomcode-auth",
+      "name": "AtomCode",
+      "providers": ["atomcode"],
+      "community": true,
+      "summary": {
+        "en": "AtomGit CodingPlan access with OAuth, signed OpenAI-compatible requests, live models and quota windows.",
+        "zh": "接入 AtomGit CodingPlan：支持 OAuth 登录、签名 OpenAI 兼容请求、实时模型与额度窗口。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-comate-auth",
+      "name": "Baidu Comate (文心快码)",
+      "providers": ["comate"],
+      "community": true,
+      "summary": {
+        "en": "Baidu Comate coding subscription with device authorization or License key sign-in and quota windows.",
+        "zh": "百度文心快码（Comate）：支持官网设备授权或手动粘贴 License，带实时模型与额度窗口。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-kiro-auth",
+      "name": "Kiro",
+      "providers": ["kiro"],
+      "community": true,
+      "summary": {
+        "en": "Kiro Free, Pro, Pro+ & Power plans with login, API key, or refresh token import.",
+        "zh": "Kiro Free / Pro / Pro+ / Power 套餐：支持设备登录、API Key 或按 Refresh Token 导入。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-cline-auth",
+      "name": "Cline",
+      "providers": ["cline"],
+      "community": true,
+      "summary": {
+        "en": "Use Cline models with ClinePass and free tiers via device sign-in or API key.",
+        "zh": "接入 Cline 账号（含 ClinePass 与免费模型），支持设备登录或 API Key。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-autoclaw-auth",
+      "name": "AutoClaw (智谱澳龙)",
+      "providers": ["autoclaw", "autoclaw-cn"],
+      "community": true,
+      "summary": {
+        "en": "AutoClaw cloud accounts (global & China) with token sign-in, credit balance and daily check-in.",
+        "zh": "AutoClaw（智谱澳龙/OpenClaw）云端账号：支持手机号验证码或粘贴 token、积分余额与每日签到。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-zen-free-auth",
+      "name": "OpenCode Zen Free",
+      "providers": ["opencode-zen-free"],
+      "community": true,
+      "summary": {
+        "en": "OpenCode Zen free models with public credential and automatic model discovery.",
+        "zh": "OpenCode Zen 免费模型（无需自备付费 Key），自动发现模型并支持原生流式协议。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-elevenlabs-auth",
+      "name": "ElevenLabs",
+      "providers": ["elevenlabs"],
+      "community": true,
+      "summary": {
+        "en": "ElevenLabs text-to-speech with your API key exposed over OpenAI /v1/audio/speech.",
+        "zh": "使用 ElevenLabs API Key 接入 TTS 语音合成模型（兼容 /v1/audio/speech）。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-v0-auth",
+      "name": "Vercel v0",
+      "providers": ["v0"],
+      "community": true,
+      "summary": {
+        "en": "Vercel v0 Mini, Pro, Max and Max Fast through the official v0 Platform API.",
+        "zh": "通过 Vercel v0 官方 Platform API 接入 v0 Mini / Pro / Max / Max Fast 模型。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-cloudflare-workers-ai-auth",
+      "name": "Cloudflare Workers AI",
+      "providers": ["cloudflare-workers-ai"],
+      "community": true,
+      "summary": {
+        "en": "Use Cloudflare Workers AI with your API Token and Account ID, auto-discovering 28+ models.",
+        "zh": "使用 Cloudflare API Token 接入 Workers AI：自动发现 28+ 模型。"
+      }
+    },
+    {
+      "package": "opencode-xfyun-maas-auth",
+      "name": "讯飞星辰 MaaS",
+      "providers": ["xfyun-maas", "xfyun-coding", "xfyun-token"],
+      "community": false,
+      "summary": {
+        "en": "iFlytek Spark MaaS (Spark, GLM, DeepSeek, Kimi, Qwen) Pay-as-you-go & Coding/Token plans.",
+        "zh": "讯飞星辰 MaaS：支持按量付费与 Coding / Token 套餐（Spark、GLM、DeepSeek、Kimi、Qwen）。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-cursor-auth",
+      "name": "Cursor",
+      "providers": ["cursor"],
+      "community": true,
+      "summary": {
+        "en": "Cursor Pro, Pro+, Ultra & Teams with browser OAuth (paste localhost callback URL in cloud mode).",
+        "zh": "Cursor Pro / Pro+ / Ultra / Teams 套餐接入（云端模式支持登录后粘贴回调地址完成授权）。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-trae-auth",
+      "name": "Trae",
+      "providers": ["trae-cn", "trae-global"],
+      "community": true,
+      "summary": {
+        "en": "Trae CN and Trae Global models including free tier (paste callback URL or token).",
+        "zh": "Trae 国内版与国际版账号（含免费版），支持粘贴回调地址或 Token 完成授权。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-sensenova-auth",
+      "name": "SenseNova (商汤日日新)",
+      "providers": ["sensenova-token-plan"],
+      "community": true,
+      "summary": {
+        "en": "SenseNova Token Plan with 5h/7d credit pools and expiring bonus balance tracking.",
+        "zh": "商汤日日新 Token Plan：支持 5h/7d 积分池、返赠余额与控制台凭证/回调登录。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-codearts-auth",
+      "name": "CodeArts / OfficeAce (华为云码道)",
+      "providers": ["codearts", "officeace"],
+      "community": true,
+      "summary": {
+        "en": "Huawei Cloud CodeArts Coding Plan & OfficeAce via OAuth callback or token.",
+        "zh": "华为云码道（CodeArts）编码套餐与 OfficeAce：支持 OAuth 回调粘贴或密钥授权。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-inkstone-auth",
+      "name": "书生·端砚 (InkStone)",
+      "providers": ["intern-inkstone"],
+      "community": true,
+      "summary": {
+        "en": "Intern InkStone Plan with 5h/7d ink-point quota windows and automatic API key creation.",
+        "zh": "书生·端砚（Intern InkStone）墨点计划：5 小时 / 7 天窗口探测与自动换票。"
+      }
+    },
+    {
+      "package": "@magpie-community/opencode-doubao-work-auth",
+      "name": "豆包工作 (桌面端)",
+      "providers": ["doubao-work"],
+      "community": true,
+      "summary": {
+        "en": "Requires local macOS/Windows Doubao desktop GUI automation; not supported on headless Linux servers.",
+        "zh": "依赖本地 macOS/Windows 豆包桌面端界面自动化操作，仅限个人电脑桌面端使用。"
+      }
+    }
+  ]
+}

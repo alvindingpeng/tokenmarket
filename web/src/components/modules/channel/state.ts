@@ -273,9 +273,9 @@ export function toChannelConfig(state: ChannelFormState) {
     return {
         name: state.name.trim(),
         dialect: state.dialect,
-        // 非订阅渠道恒发空串: 后端对"非订阅方言带平台名"是硬报错,
+        // 非订阅且非插件渠道恒发空串: 后端对"非订阅方言带平台名"是硬报错,
         // 发空串保证切换方言时不会残留旧平台名把保存卡死。
-        sub_platform: state.dialect === 'subscription' ? state.sub_platform.trim() : '',
+        sub_platform: (state.dialect === 'subscription' || state.dialect === 'plugin') ? state.sub_platform.trim() : '',
         enabled: state.enabled,
         base_url: state.base_url.trim(),
         openai_chat_completion_path: state.openai_chat_completion_path.trim(),
@@ -366,7 +366,7 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
 
 // SaveBlocker 是"还不能保存"的一条原因; reason 供界面映射文案, name 标出是哪条凭据。
 export type SaveBlocker = {
-	reason: 'name' | 'base_url' | 'paths' | 'no_keys' | 'key_secret' | 'spark_creds' | 'no_models';
+	reason: 'name' | 'sub_platform' | 'base_url' | 'paths' | 'no_keys' | 'key_secret' | 'spark_creds' | 'no_models';
 	name?: string;
 };
 // channelSaveBlockers 推导"保存按钮为什么点不动"。
@@ -384,17 +384,19 @@ export function channelSaveBlockers(
 ): SaveBlocker[] {
 	const blockers: SaveBlocker[] = [];
 	if (state.name.trim() === '') blockers.push({ reason: 'name' });
-	// 订阅渠道的调用信息由平台描述提供, 地址不在这里填, 因此地址必填不适用。
-	// 只按方言放开, 不按"看起来像订阅"判断: 靠猜会让普通渠道悄悄失去必填。
+	// 订阅与插件渠道的调用信息由平台/插件提供, 地址不强制手填; 插件渠道须选定插件供应商。
 	const isSubscription = state.dialect === 'subscription';
-	if (!isSubscription && state.base_url.trim() === '') blockers.push({ reason: 'base_url' });
+	const isPlugin = state.dialect === 'plugin';
+	const exemptFromBaseAndEmpty = isSubscription || isPlugin;
+	if (isPlugin && state.sub_platform.trim() === '') blockers.push({ reason: 'sub_platform' });
+	if (!exemptFromBaseAndEmpty && state.base_url.trim() === '') blockers.push({ reason: 'base_url' });
 	// 视频基路径同属"协议路径", 校验口径一致(非空则须以 / 开头)。
 	// 空串在这里不算错: 它的含义是"视频挂在域名根下"(见 ChannelFormState.openai_video_base_path),
 	// 与后端的归一结果一致 —— 若把空串当"未填"拦下来, 那条渠道一旦被重新保存就再也存不回去。
 	if ([state.openai_chat_completion_path, state.openai_response_path, state.anthropic_message_path, state.openai_video_base_path]
 		.some((p) => p !== '' && !p.startsWith('/'))) blockers.push({ reason: 'paths' });
-	// 订阅渠道的凭据要登录后导入, 建渠道时必然没有 —— 要求非空会让建渠道永远走不通。
-	if (!isSubscription && state.keys.length === 0) blockers.push({ reason: 'no_keys' });
+	// 订阅/插件渠道的凭据通常登录后导入, 建渠道时必然没有 —— 要求非空会让建渠道永远走不通。
+	if (!exemptFromBaseAndEmpty && state.keys.length === 0) blockers.push({ reason: 'no_keys' });
 	for (const k of state.keys) {
 		if (k.key.trim() === '') blockers.push({ reason: 'key_secret', name: k.name });
 		if (state.dialect === 'xunfei') {
@@ -403,7 +405,7 @@ export function channelSaveBlockers(
 				blockers.push({ reason: 'spark_creds', name: k.name });
 		}
 	}
-	// 订阅渠道的模型只能登录后从平台同步, 建渠道时为空的正常状态, 不能当缺项。
-	if (!isSubscription && state.models.length === 0) blockers.push({ reason: 'no_models' });
+	// 订阅/插件渠道的模型可登录后从平台同步, 建渠道时为空是正常状态。
+	if (!exemptFromBaseAndEmpty && state.models.length === 0) blockers.push({ reason: 'no_models' });
 	return blockers;
 }

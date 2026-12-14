@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/alvindingpeng/switchyard/internal/conf"
 	"github.com/alvindingpeng/switchyard/internal/db"
 	"github.com/alvindingpeng/switchyard/internal/op"
+	"github.com/alvindingpeng/switchyard/internal/pluginhost"
 	"github.com/alvindingpeng/switchyard/internal/relay"
 	"github.com/alvindingpeng/switchyard/internal/rhttp"
 	"github.com/alvindingpeng/switchyard/internal/server"
@@ -88,6 +90,10 @@ var startCmd = &cobra.Command{
 			log.Errorf("cache init error: %v", err)
 			return
 		}
+		if err := op.InitPluginHost(context.Background(), filepath.Dir(conf.AppConfig.Database.Path), rhttp.Proxy); err != nil {
+			log.Warnf("plugin host init warning: %v", err)
+		}
+		shutdown.Register("pluginhost.Close", pluginhost.CloseDefault)
 
 		// 订阅平台描述自洽校验。加平台时最容易漏的是"方言可用"与"账号平台已登记",
 		// 两者编译期都不报错, 只会在用户建完渠道点登录之后才失败 —— 在启动时挡下来。

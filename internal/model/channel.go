@@ -34,10 +34,15 @@ const (
 	// 与 gemini_cli 的分工: gemini_cli 是"已经落地的具体平台", subscription 是"按平台名装配"的入口类型。
 	// 它存在的理由是把"要不要填 base_url"这件事按类型区分开, 而不是靠判断哪个平台。
 	DialectSubscription Dialect = "subscription"
+	// DialectPlugin 第三方 Magpie/OpenCode 插件渠道: 支持多 Key 授权池与轮询, 地址与鉴权逻辑由插件提供。
+	DialectPlugin Dialect = "plugin"
 )
 
 // Subscribable 报告该方言是否属于订阅渠道: 允许地址为空, 由平台描述补全。
 func (d Dialect) Subscribable() bool { return d == DialectSubscription }
+
+// AllowsEmptyBaseURL 报告该方言是否允许创建/探测时留空 BaseURL。
+func (d Dialect) AllowsEmptyBaseURL() bool { return d == DialectSubscription || d == DialectPlugin }
 
 const (
 	KeyRotationGrantPool    = "grant_pool_roundrobin"

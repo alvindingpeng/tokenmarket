@@ -667,7 +667,7 @@ func fetchModel(c *gin.Context) {
 	request.KeyName = strings.TrimSpace(request.KeyName)
 	request.APISecret = strings.TrimSpace(request.APISecret)
 	target := request.Channel
-	legacySubscription := target.Dialect.Subscribable() && request.Key == ""
+	legacySubscription := target.Dialect.AllowsEmptyBaseURL() && request.Key == ""
 	saved := request.KeyName != "" || legacySubscription
 	if request.VerifyAnthropicModel != "" && request.KeyName == "" {
 		resp.Error(c, http.StatusBadRequest, "Anthropic verification requires a named saved credential")
@@ -687,7 +687,7 @@ func fetchModel(c *gin.Context) {
 			return
 		}
 		target = channel.ChannelConfig
-		if legacySubscription && request.KeyName == "" && !target.Dialect.Subscribable() {
+		if legacySubscription && request.KeyName == "" && !target.Dialect.AllowsEmptyBaseURL() {
 			resp.Error(c, http.StatusBadRequest, "a saved credential name is required")
 			return
 		}
@@ -702,7 +702,7 @@ func fetchModel(c *gin.Context) {
 			key = candidate
 			break
 		}
-		if key.ID == 0 || strings.TrimSpace(key.Key) == "" {
+		if (key.ID == 0 || strings.TrimSpace(key.Key) == "") && target.Dialect != model.DialectPlugin {
 			resp.Error(c, http.StatusNotFound, "no matching saved credential")
 			return
 		}
@@ -717,7 +717,7 @@ func fetchModel(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	if strings.TrimSpace(target.BaseURL) != "" || !target.Dialect.Subscribable() {
+	if strings.TrimSpace(target.BaseURL) != "" || !target.Dialect.AllowsEmptyBaseURL() {
 		if err := netguard.CheckURL(ctx, target.BaseURL, op.AllowPrivateUpstream()); err != nil {
 			resp.Error(c, http.StatusBadRequest, err.Error())
 			return

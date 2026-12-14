@@ -45,47 +45,8 @@ type balanceProbeResult struct {
 	Detail    string
 }
 
-// ChannelBalanceProbeScheduledRun periodically probes balances for enabled channels that have a probe interval set.
-func ChannelBalanceProbeScheduledRun(ctx context.Context, clientFactory func(model.Channel) (*http.Client, error)) error {
-	now := time.Now()
-	channels := channelCache.GetAll()
-	for _, ch := range channels {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if !ch.Enabled || ch.BalanceProbePreset == "" || ch.BalanceProbeIntervalMinutes <= 0 {
-			continue
-		}
-		interval := time.Duration(ch.BalanceProbeIntervalMinutes) * time.Minute
-		keys := ChannelKeysByChannel(ch.ID)
-		due := false
-		for _, k := range keys {
-			if !k.Enabled || effectiveProbeToken(ch.BalanceProbePreset, k) == "" {
-				continue
-			}
-			resetOverdue := k.ProbedResetAt != nil && !now.Before(*k.ProbedResetAt) && k.ProbedAt != nil && k.ProbedAt.Before(*k.ProbedResetAt)
-			if k.ProbedAt == nil || now.Sub(*k.ProbedAt) >= interval || resetOverdue {
-				due = true
-				break
-			}
-		}
-		if !due {
-			continue
-		}
-		var client *http.Client
-		if clientFactory != nil {
-			var err error
-			client, err = clientFactory(ch)
-			if err != nil {
-				log.Warnf("scheduled balance probe client channel=%d (%s): %v", ch.ID, ch.Name, err)
-				continue
-			}
-		}
-		if err := probeChannelKeys(ctx, client, ch, ""); err != nil {
-			log.Warnf("scheduled balance probe channel=%d (%s): %v", ch.ID, ch.Name, err)
-		}
-	}
-	return nil
+func isPluginUsageProber(ch model.Channel) bool {
+	return ch.Dialect == model.DialectPlugin && ch.BalanceProbePreset == "" && strings.TrimSpace(ch.SubPlatform) != ""
 }
 
 // ProbeChannelBalance actively queries upstream balance/subscription APIs for one or all keys of a channel.
@@ -95,7 +56,7 @@ func ProbeChannelBalance(ctx context.Context, httpClient *http.Client, channelID
 	if !ok || !scope.Owns(ch.UserID) {
 		return nil, fmt.Errorf("channel not found")
 	}
-	if ch.BalanceProbePreset == "" {
+	if ch.BalanceProbePreset == "" && !isPluginUsageProber(ch) {
 		return nil, fmt.Errorf("balance probe preset is not configured on channel %s", ch.Name)
 	}
 	if err := probeChannelKeys(ctx, httpClient, ch, strings.TrimSpace(keyName)); err != nil {
@@ -114,6 +75,63 @@ func effectiveProbeToken(preset string, k model.ChannelKey) string {
 	return strings.TrimSpace(model.ChannelKeyToken(k))
 }
 
+// ChannelBalanceProbeScheduledRun periodically probes balances for enabled channels that have a probe interval set.
+func ChannelBalanceProbeScheduledRun(ctx context.Context, clientFactory func(model.Channel) (*http.Client, error)) error {
+	now := time.Now()
+	channels := channelCache.GetAll()
+	for _, ch := range channels {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		pluginUsage := isPluginUsageProber(ch)
+		if !ch.Enabled || (ch.BalanceProbePreset == "" && !pluginUsage) {
+			continue
+		}
+		intervalMinutes := ch.BalanceProbeIntervalMinutes
+		if intervalMinutes <= 0 && pluginUsage {
+			// Plugin channels with auth.usage sync automatically every 15 minutes even when manual preset interval isn't customized.
+			if desc, ok := PluginProviderOf(ch.SubPlatform); ok && desc.HasUsage {
+				intervalMinutes = 15
+			}
+		}
+		if intervalMinutes <= 0 {
+			continue
+		}
+		interval := time.Duration(intervalMinutes) * time.Minute
+		keys := ChannelKeysByChannel(ch.ID)
+		due := false
+		for _, k := range keys {
+			if !k.Enabled {
+				continue
+			}
+			if !pluginUsage && effectiveProbeToken(ch.BalanceProbePreset, k) == "" {
+				continue
+			}
+			resetOverdue := k.ProbedResetAt != nil && !now.Before(*k.ProbedResetAt) && k.ProbedAt != nil && k.ProbedAt.Before(*k.ProbedResetAt)
+			if k.ProbedAt == nil || now.Sub(*k.ProbedAt) >= interval || resetOverdue {
+				due = true
+				break
+			}
+		}
+		if !due {
+			continue
+		}
+		var client *http.Client
+		if clientFactory != nil && !pluginUsage {
+			var err error
+			client, err = clientFactory(ch)
+			if err != nil {
+				log.Warnf("scheduled balance probe client channel=%d (%s): %v", ch.ID, ch.Name, err)
+				continue
+			}
+		}
+		if err := probeChannelKeys(ctx, client, ch, ""); err != nil {
+			log.Warnf("scheduled balance probe channel=%d (%s): %v", ch.ID, ch.Name, err)
+		}
+	}
+	return nil
+}
+
 func probeChannelKeys(ctx context.Context, httpClient *http.Client, ch model.Channel, keyName string) error {
 	if httpClient == nil {
 		httpClient = balanceProbeClient
@@ -121,12 +139,22 @@ func probeChannelKeys(ctx context.Context, httpClient *http.Client, ch model.Cha
 	keys := ChannelKeysByChannel(ch.ID)
 	sort.Slice(keys, func(i, j int) bool { return keys[i].Name < keys[j].Name })
 
+	pluginUsage := isPluginUsageProber(ch)
 	matched := 0
 	for _, k := range keys {
 		if keyName != "" && k.Name != keyName {
 			continue
 		}
 		matched++
+		if pluginUsage {
+			res, err := probePluginKeyUsage(ctx, ch, k)
+			if err != nil {
+				saveKeyProbeFailure(ctx, k.ID, err.Error())
+				continue
+			}
+			saveKeyProbeSuccess(ctx, k.ID, res)
+			continue
+		}
 		token := effectiveProbeToken(ch.BalanceProbePreset, k)
 		if token == "" {
 			if ch.BalanceProbePreset == model.BalanceProbeOpenDesign {

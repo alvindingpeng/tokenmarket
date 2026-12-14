@@ -14,7 +14,7 @@ import IflytekIcon from '@thesvg/react/iflytekcloud';
 import XAIIcon from '@thesvg/react/xai-grok';
 import SiliconFlowIcon from '@thesvg/react/siliconcloud-siliconflow';
 import AzureIcon from '@thesvg/react/azure-azure-openai';
-import { Brain } from 'lucide-react';
+import { Brain, Blocks } from 'lucide-react';
 import type { Dialect } from '@/api/channel';
 import type { Locale } from '@/stores/setting';
 
@@ -242,6 +242,19 @@ export const CHANNEL_PRESETS: ChannelPreset[] = [
         base_url: '',
         // 订阅渠道的模型只能登录后从平台拿到, 手工填不了。默认打开自动添加,
         // 登录/导入账号后自动并入模型和价格 —— 否则预设文案承诺的"自动同步"是空话。
+        model_auto_add: true,
+        openai_chat_completion_path: '/v1/chat/completions', openai_response_path: '/v1/responses', anthropic_message_path: '/v1/messages',
+    },
+    {
+        id: 'plugin', label: 'Magpie 插件供应商', Icon: Blocks,
+        description: {
+            zh_hans: '接入已安装的 Magpie Provider 插件，支持一键设备登录、自动续期与订阅额度轮询',
+            zh_hant: '接入已安裝的 Magpie Provider 外掛，支援一鍵裝置登入、自動續期與訂閱額度輪詢',
+            en: 'Connect an installed Magpie provider plugin with guided sign-in, token refresh, and quota-balanced rotation',
+        },
+        dialect: 'plugin',
+        sub_platform: '',
+        base_url: '',
         model_auto_add: true,
         openai_chat_completion_path: '/v1/chat/completions', openai_response_path: '/v1/responses', anthropic_message_path: '/v1/messages',
     },

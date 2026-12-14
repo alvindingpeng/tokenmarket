@@ -10,9 +10,9 @@ export function modelProbeRequest(state: ChannelFormState, keyName: string) {
 
     const key = credential.key.trim();
     const apiSecret = credential.api_secret.trim();
-    if (key.includes('••••') || state.dialect === 'subscription') {
-        if (!state.channel_id || !credential.savedName) return;
-        return { channel_id: state.channel_id, key_name: credential.savedName };
+    if (key.includes('••••') || state.dialect === 'subscription' || state.dialect === 'plugin') {
+        if (!state.channel_id || (!credential.savedName && state.dialect !== 'plugin')) return;
+        return { channel_id: state.channel_id, key_name: credential.savedName ?? '' };
     }
     if (!key || !state.base_url.trim()) return;
 

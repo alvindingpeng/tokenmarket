@@ -465,7 +465,7 @@ func normalizeChannelConfig(ctx context.Context, config model.ChannelConfig) (mo
 	config.BaseURL = strings.TrimSpace(config.BaseURL)
 	// 订阅渠道不要求地址: 它由平台描述提供, 保存时留空等装配阶段补全。
 	// 方言必须先定默认值, 否则空方言会被误判成订阅渠道而放过必填校验。
-	if config.BaseURL == "" && !config.Dialect.Subscribable() {
+	if config.BaseURL == "" && !config.Dialect.AllowsEmptyBaseURL() {
 		return config, fmt.Errorf("channel base url is required")
 	}
 	var err error

@@ -16,11 +16,24 @@ import (
 //
 // 加平台时漏登记会在 subplatform.Validate 与建渠道两处暴露, 不会静默降级。
 func applySubscriptionPlatform(config *model.ChannelConfig) error {
+	if config.Dialect == model.DialectPlugin {
+		providerID := strings.TrimSpace(config.SubPlatform)
+		if providerID == "" {
+			return fmt.Errorf("插件渠道必须指定插件供应商 (sub_platform)")
+		}
+		config.SubPlatform = providerID
+		if strings.TrimSpace(config.BaseURL) == "" {
+			if desc, ok := PluginProviderOf(providerID); ok && strings.TrimSpace(desc.BaseURL) != "" {
+				config.BaseURL = strings.TrimSpace(desc.BaseURL)
+			}
+		}
+		return nil
+	}
 	// 非订阅方言不参与: 它们的地址与方言本来就是手填的, 覆盖只会破坏既有配置。
 	if !config.Dialect.Subscribable() {
 		// 订阅方言却给了平台名, 或非订阅方言给了平台名, 两者都是自相矛盾。
 		if strings.TrimSpace(config.SubPlatform) != "" {
-			return fmt.Errorf("只有订阅渠道可以指定平台, 当前方言为 %q", config.Dialect)
+			return fmt.Errorf("只有订阅或插件渠道可以指定平台, 当前方言为 %q", config.Dialect)
 		}
 		return nil
 	}

@@ -18,7 +18,7 @@ type NavGroupId = 'overview' | 'infrastructure' | 'billing' | 'operations';
 
 const GROUP_PAGE_MAP: { id: NavGroupId; pages: Page[] }[] = [
     { id: 'overview', pages: ['home', 'market', 'playground', 'analytics'] },
-    { id: 'infrastructure', pages: ['channel', 'accounts', 'group', 'model', 'ops', 'share'] },
+    { id: 'infrastructure', pages: ['channel', 'accounts', 'plugins', 'group', 'model', 'ops', 'share'] },
     { id: 'billing', pages: ['wallet', 'withdrawals', 'billing', 'apikey'] },
     { id: 'operations', pages: ['log', 'notification', 'webhook', 'tickets', 'setting'] },
 ];
