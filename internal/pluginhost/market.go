@@ -46,7 +46,8 @@ func ClassifyCloudSupport(pkg string, providers []string, summary map[string]str
 	desktopSignals := []string{
 		"doubao-work", "kimi-work", "agy-tui", "agy-cli", "tabbit",
 		"teleagent", "ujn-web", "stepcode", "catpaw", "xiaohuanxiong-bridge",
-		"desktop gui", "桌面版", "桌面端", "操作豆包", "浏览器窗口",
+		"desktop gui", "desktop app", "local electron",
+		"桌面版", "桌面端", "桌面客户端", "本地客户端", "本机客户端", "仅限桌面", "操作豆包", "浏览器窗口",
 	}
 	for _, sig := range desktopSignals {
 		if strings.Contains(blob, sig) && !strings.Contains(blob, "粘贴") && !strings.Contains(blob, "token") {
@@ -80,6 +81,18 @@ func ClassifyCloudSupport(pkg string, providers []string, summary map[string]str
 	return CloudSupportNative
 }
 
+// IsDesktopOnlyPackage reports whether a package spec targets a desktop-only plugin
+// that cannot run under Switchyard's headless server architecture.
+func IsDesktopOnlyPackage(spec string) bool {
+	s := strings.TrimSpace(spec)
+	if s == "" {
+		return false
+	}
+	// Strip optional @version suffix on npm specs while keeping scoped @org/name intact.
+	pkg := npmNameWithoutVersion(s)
+	return ClassifyCloudSupport(pkg, nil, nil) == CloudSupportDesktopOnly
+}
+
 func parseMarketBytes(raw []byte) ([]MarketListing, error) {
 	var parsed rawRegistry
 	if err := json.Unmarshal(raw, &parsed); err != nil {
@@ -95,6 +108,10 @@ func parseMarketBytes(raw []byte) ([]MarketListing, error) {
 		if pkg == "" {
 			continue
 		}
+		support := ClassifyCloudSupport(pkg, p.Providers, p.Summary)
+		if support == CloudSupportDesktopOnly {
+			continue
+		}
 		out = append(out, MarketListing{
 			Package:      pkg,
 			Name:         strings.TrimSpace(p.Name),
@@ -103,7 +120,7 @@ func parseMarketBytes(raw []byte) ([]MarketListing, error) {
 			Community:    p.Community,
 			Kind:         "provider",
 			Summary:      p.Summary,
-			CloudSupport: ClassifyCloudSupport(pkg, p.Providers, p.Summary),
+			CloudSupport: support,
 		})
 	}
 	return out, nil

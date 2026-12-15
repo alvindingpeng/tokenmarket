@@ -117,7 +117,10 @@ export function Plugins() {
     const [installingPkg, setInstallingPkg] = useState<string | null>(null);
 
     const runtime = marketQuery.data?.runtime;
-    const rawItems = useMemo(() => marketQuery.data?.items ?? [], [marketQuery.data]);
+    const rawItems = useMemo(
+        () => (marketQuery.data?.items ?? []).filter((item) => item.cloud_support !== 'desktop_only' || item.installed),
+        [marketQuery.data],
+    );
 
     const filtered = useMemo(() => {
         const kw = search.trim().toLowerCase();

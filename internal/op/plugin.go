@@ -245,8 +245,12 @@ func PluginMarketList(ctx context.Context, forceRefresh bool) ([]PluginMarketVie
 	}
 	out := make([]PluginMarketView, 0, len(items))
 	for _, item := range items {
+		ins, installed := byPkg[item.Package]
+		if item.CloudSupport == pluginhost.CloudSupportDesktopOnly && !installed {
+			continue
+		}
 		v := PluginMarketView{MarketListing: item}
-		if ins, ok := byPkg[item.Package]; ok {
+		if installed {
 			v.Installed = true
 			v.InstalledID = ins.ID
 			v.Enabled = ins.Enabled
@@ -408,6 +412,9 @@ func PluginInstall(ctx context.Context, spec string) (*PluginInstalledView, erro
 	conn := db.GetDB()
 	if conn == nil {
 		return nil, fmt.Errorf("database not initialized")
+	}
+	if pluginhost.IsDesktopOnlyPackage(spec) {
+		return nil, fmt.Errorf("该插件仅支持桌面端运行，当前服务端架构不支持桌面端插件")
 	}
 	pluginMu.Lock()
 	allowLocal := pluginAllowLocalFS

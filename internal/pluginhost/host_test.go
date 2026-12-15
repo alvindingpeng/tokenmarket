@@ -35,6 +35,14 @@ func TestValidatePackageSpecAndCloudClassify(t *testing.T) {
 	if got := ClassifyCloudSupport("@magpie-community/opencode-doubao-work-auth", []string{"doubao-work"}, nil); got != CloudSupportDesktopOnly {
 		t.Fatalf("doubao-work support = %q, want desktop_only", got)
 	}
+	if !IsDesktopOnlyPackage("@magpie-community/opencode-doubao-work-auth@0.1.0") {
+		t.Fatalf("expected IsDesktopOnlyPackage to block versioned desktop-only package")
+	}
+	for _, item := range BuiltinMarket() {
+		if item.CloudSupport == CloudSupportDesktopOnly {
+			t.Fatalf("BuiltinMarket must not expose desktop_only plugin %q", item.Package)
+		}
+	}
 }
 
 func TestHostLifecycleDeviceLoopbackUsageCheckinAndFetch(t *testing.T) {

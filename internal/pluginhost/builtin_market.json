@@ -201,16 +201,6 @@
         "en": "Intern InkStone Plan with 5h/7d ink-point quota windows and automatic API key creation.",
         "zh": "书生·端砚（Intern InkStone）墨点计划：5 小时 / 7 天窗口探测与自动换票。"
       }
-    },
-    {
-      "package": "@magpie-community/opencode-doubao-work-auth",
-      "name": "豆包工作 (桌面端)",
-      "providers": ["doubao-work"],
-      "community": true,
-      "summary": {
-        "en": "Requires local macOS/Windows Doubao desktop GUI automation; not supported on headless Linux servers.",
-        "zh": "依赖本地 macOS/Windows 豆包桌面端界面自动化操作，仅限个人电脑桌面端使用。"
-      }
     }
   ]
 }
