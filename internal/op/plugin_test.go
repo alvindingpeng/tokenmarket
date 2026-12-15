@@ -161,5 +161,23 @@ export async function Plugin() {
 	if err := PluginDailyCheckinScheduledRun(ctx); err != nil {
 		t.Fatalf("PluginDailyCheckinScheduledRun: %v", err)
 	}
+
+	// EnsureChannel: returns existing channel idempotently when already created
+	ensured, err := PluginEnsureChannel(ctx, admin, "mock-op")
+	if err != nil || ensured.Created || ensured.ChannelID != ch.ID || len(ensured.Channels) != 1 || ensured.Channels[0].KeyCount != 2 {
+		t.Fatalf("PluginEnsureChannel(existing) = (%+v, %v)", ensured, err)
+	}
+	// Delete the channel row and verify PluginEnsureChannel auto-creates a fresh quota_balance channel
+	if err := db.GetDB().Where("id = ?", ch.ID).Delete(&model.Channel{}).Error; err != nil {
+		t.Fatalf("delete channel: %v", err)
+	}
+	autoCreated, err := PluginEnsureChannel(ctx, admin, "mock-op")
+	if err != nil || !autoCreated.Created || autoCreated.ChannelID <= 0 {
+		t.Fatalf("PluginEnsureChannel(auto-create) = (%+v, %v)", autoCreated, err)
+	}
+	newCh, err := ChannelGet(autoCreated.ChannelID)
+	if err != nil || newCh.Dialect != model.DialectPlugin || newCh.SubPlatform != "mock-op" || newCh.KeyRotationStrategy != model.KeyRotationQuotaBalance {
+		t.Fatalf("auto-created channel mismatch: (%+v, %v)", newCh, err)
+	}
 	_ = time.Now()
 }

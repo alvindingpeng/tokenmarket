@@ -193,6 +193,21 @@ export const emptyFormState: ChannelFormState = {
     balance_probe_interval_minutes: 0,
 };
 
+/**
+ * hasPluginConnectionOverrides 判断插件渠道是否手动覆盖了上游地址或协议路径。
+ * 绝大多数插件渠道直接由插件动态接管地址与请求，默认折叠高级覆盖区以减少干扰；
+ * 若管理员已填过自定义反代地址或自定义路径，则自动展开以便查看修改。
+ */
+export function hasPluginConnectionOverrides(state: ChannelFormState): boolean {
+    if (state.base_url.trim() !== '') return true;
+    return (
+        state.openai_chat_completion_path !== emptyFormState.openai_chat_completion_path ||
+        state.openai_response_path !== emptyFormState.openai_response_path ||
+        state.anthropic_message_path !== emptyFormState.anthropic_message_path ||
+        state.openai_video_base_path !== emptyFormState.openai_video_base_path
+    );
+}
+
 // fromChannel 把渠道完整配置还原为表单状态; 授权读写都按名称, 直接建索引即可。
 export function fromChannel(channel: ChannelDetail): ChannelFormState {
     return {

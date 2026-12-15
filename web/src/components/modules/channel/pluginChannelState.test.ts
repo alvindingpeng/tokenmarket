@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHANNEL_PRESETS } from '@/lib/channel-presets';
-import { channelSaveBlockers, emptyFormState, fromChannel, toChannelConfig, toChannelDetail } from './state';
+import { channelSaveBlockers, emptyFormState, fromChannel, hasPluginConnectionOverrides, toChannelConfig, toChannelDetail } from './state';
 import type { ChannelDetail } from '@/api/channel';
 
 describe('DialectPlugin 渠道配置与状态契约', () => {
@@ -53,5 +53,11 @@ describe('DialectPlugin 渠道配置与状态契约', () => {
         expect(toChannelConfig(state).sub_platform).toBe('zcode');
         expect(toChannelDetail(state, 42).dialect).toBe('plugin');
         expect(toChannelDetail(state, 42).sub_platform).toBe('zcode');
+    });
+
+    it('插件渠道默认折叠高级覆盖区，仅在手动覆盖地址或路径时展开', () => {
+        expect(hasPluginConnectionOverrides({ ...emptyFormState, dialect: 'plugin', sub_platform: 'muse' })).toBe(false);
+        expect(hasPluginConnectionOverrides({ ...emptyFormState, dialect: 'plugin', base_url: 'https://proxy.example.com' })).toBe(true);
+        expect(hasPluginConnectionOverrides({ ...emptyFormState, dialect: 'plugin', openai_chat_completion_path: '/custom/chat' })).toBe(true);
     });
 });

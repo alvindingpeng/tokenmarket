@@ -1889,7 +1889,13 @@
             "pluginConfirmDeviceAuth": "我已在網頁確認，完成綁定",
             "pluginFinishSignIn": "提交並完成登入",
             "pluginCheckinBtn": "每日簽到",
-            "pluginCheckinDone": "簽到完成"
+            "pluginCheckinDone": "簽到完成",
+            "pluginMethodsCount": "{count} 種登入方式",
+            "pluginManagedEndpoint": "上游呼叫位址：{endpoint}（由外掛自動接管）",
+            "pluginAutoEndpoint": "外掛動態解析",
+            "pluginOptionsHeading": "外掛專屬開關",
+            "pluginOptionsSaved": "外掛選項已儲存",
+            "pluginConnectionOverrideToggle": "進階連線覆寫（預設由外掛自動接管，僅反代情境需要展開）"
         },
         "review": {
             "tabChannels": "渠道列表",
@@ -4130,7 +4136,27 @@
         "openChannel": "去配置供應源",
         "uninstalled": "外掛已卸載",
         "desktopHintShort": "依賴本機桌面端環境",
-        "cloudReadyShort": "支援伺服器雲端執行"
+        "cloudReadyShort": "支援伺服器雲端執行",
+        "manageAccounts": "帳號管理",
+        "accountsTitle": "{name} 帳號管理",
+        "accountsSubtitle": "在此直接登入並維護該外掛的帳號、查看訂閱餘額與簽到，完成後可前往渠道探測模型。",
+        "selectProvider": "選擇外掛供應商",
+        "preparingChannel": "正在準備外掛關聯渠道...",
+        "boundChannel": "關聯渠道",
+        "channelAutoCreated": "已自動建立渠道",
+        "goDetectModels": "去渠道探測模型",
+        "pluginOptionsTitle": "外掛專屬選項",
+        "optionsSaved": "外掛選項已儲存並生效",
+        "addAccountTitle": "新增外掛帳號",
+        "addAccountBtn": "新增帳號",
+        "signedInAccounts": "已登入帳號（{count}）",
+        "probeBalance": "探測餘額",
+        "balanceProbed": "餘額探測完成",
+        "dailyCheckin": "每日簽到",
+        "checkinDone": "簽到完成：{ok}/{total} 成功",
+        "loadingAccounts": "正在載入帳號列表...",
+        "noAccountsYet": "尚未登入帳號，點擊上方「新增帳號」開始授權。",
+        "close": "關閉"
     },
     "accounts": {
         "title": "上游帳號",

@@ -70,6 +70,12 @@ func init() {
 				Use(middleware.RequireJSON()).
 				Allow(model.RoleAdmin, model.RoleReseller).
 				Handle(checkinPluginKey),
+		).
+		AddRoute(
+			router.NewRoute("/ensure-channel", http.MethodPost).
+				Use(middleware.RequireJSON()).
+				Allow(model.RoleAdmin, model.RoleReseller).
+				Handle(ensurePluginChannel),
 		)
 }
 
@@ -245,4 +251,20 @@ func checkinPluginKey(c *gin.Context) {
 		return
 	}
 	resp.Success(c, results)
+}
+
+func ensurePluginChannel(c *gin.Context) {
+	var req struct {
+		ProviderID string `json:"provider_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.ProviderID == "" {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	res, err := op.PluginEnsureChannel(c.Request.Context(), scopeOf(c), req.ProviderID)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, res)
 }

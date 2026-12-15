@@ -307,6 +307,102 @@ func PluginProviderOf(providerID string) (pluginhost.ProviderDescriptor, bool) {
 	return pluginHost().ProviderOf(providerID)
 }
 
+// PluginChannelBrief summarizes an existing DialectPlugin channel bound to a provider.
+type PluginChannelBrief struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Enabled  bool   `json:"enabled"`
+	KeyCount int    `json:"key_count"`
+}
+
+// PluginEnsureChannelResult is returned when locating or auto-creating a plugin provider's backing channel.
+type PluginEnsureChannelResult struct {
+	ProviderID  string               `json:"provider_id"`
+	ChannelID   int                  `json:"channel_id"`
+	ChannelName string               `json:"channel_name"`
+	Created     bool                 `json:"created"`
+	Channels    []PluginChannelBrief `json:"channels"`
+}
+
+// PluginEnsureChannel locates existing DialectPlugin channels for providerID accessible to scope,
+// or creates a clean default plugin channel if none exists yet so accounts can be signed in directly
+// from the Plugin Management UI before visiting Channel Management.
+func PluginEnsureChannel(ctx context.Context, scope model.Scope, providerID string) (*PluginEnsureChannelResult, error) {
+	conn := db.GetDB()
+	if conn == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	pid := strings.TrimSpace(providerID)
+	if pid == "" {
+		return nil, fmt.Errorf("provider_id is required")
+	}
+	desc, ok := PluginProviderOf(pid)
+	if !ok {
+		return nil, fmt.Errorf("插件供应商 %q 未加载或未启用", pid)
+	}
+
+	q := conn.WithContext(ctx).Model(&model.Channel{}).
+		Where("dialect = ? AND sub_platform = ?", model.DialectPlugin, pid)
+	if scope.Role != model.RoleAdmin {
+		q = q.Where("user_id = ?", scope.ID)
+	}
+	var rows []model.Channel
+	if err := q.Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	created := false
+	if len(rows) == 0 {
+		baseName := strings.TrimSpace(desc.Name)
+		if baseName == "" {
+			baseName = pid
+		}
+		rotation := "roundrobin"
+		if desc.HasUsage {
+			rotation = model.KeyRotationQuotaBalance
+		}
+		detail := &model.ChannelDetail{
+			ChannelConfig: model.ChannelConfig{
+				Name:                baseName,
+				Enabled:             true,
+				BaseURL:             "",
+				Dialect:             model.DialectPlugin,
+				SubPlatform:         pid,
+				KeyRotationStrategy: rotation,
+				ModelAutoAdd:        true,
+			},
+		}
+		ch, err := ChannelCreate(detail, scope, ctx)
+		if err != nil {
+			// Handle channel name collision gracefully by appending suffix.
+			detail.Name = baseName + " (Plugin)"
+			ch, err = ChannelCreate(detail, scope, ctx)
+			if err != nil {
+				return nil, fmt.Errorf("auto-create plugin channel: %w", err)
+			}
+		}
+		rows = []model.Channel{{ID: ch.ID, ChannelConfig: ch.ChannelConfig}}
+		created = true
+	}
+
+	briefs := make([]PluginChannelBrief, 0, len(rows))
+	for _, r := range rows {
+		briefs = append(briefs, PluginChannelBrief{
+			ID:       r.ID,
+			Name:     r.Name,
+			Enabled:  r.Enabled,
+			KeyCount: len(ChannelKeysByChannel(r.ID)),
+		})
+	}
+	return &PluginEnsureChannelResult{
+		ProviderID:  pid,
+		ChannelID:   briefs[0].ID,
+		ChannelName: briefs[0].Name,
+		Created:     created,
+		Channels:    briefs,
+	}, nil
+}
+
 // PluginInstall installs or upgrades a Magpie provider plugin package and reloads the plugin host.
 func PluginInstall(ctx context.Context, spec string) (*PluginInstalledView, error) {
 	conn := db.GetDB()

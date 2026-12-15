@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronLeft, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
 import {
@@ -10,7 +10,7 @@ import {
     useUpdateChannel,
     useSubPlatforms,
 } from '@/api/channel';
-import { usePluginProviders } from '@/api/plugin';
+import { useInstalledPlugins, usePluginProviders, useUpdatePluginOptions } from '@/api/plugin';
 import { CHANNEL_PRESETS, type ChannelPreset } from '@/lib/channel-presets';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,7 @@ import {
     channelSaveBlockers,
     emptyFormState,
     fromChannel,
+    hasPluginConnectionOverrides,
     toChannelDetail,
     type ChannelFormState,
 } from './state';
@@ -101,6 +102,18 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
     const pluginProvidersQuery = usePluginProviders(isPlugin);
     const pluginProviders = pluginProvidersQuery.data ?? [];
     const selectedPluginProvider = pluginProviders.find((p) => p.id === state.sub_platform);
+    const installedPluginsQuery = useInstalledPlugins(isPlugin);
+    const updatePluginOptions = useUpdatePluginOptions();
+    const matchedInstalledPlugin = selectedPluginProvider
+        ? (installedPluginsQuery.data?.items ?? []).find((p) => p.package === selectedPluginProvider.package)
+        : undefined;
+    const [showPluginOverrides, setShowPluginOverrides] = useState(() => hasPluginConnectionOverrides(state));
+    const localizedPluginText = (base: string, map?: Record<string, string>) => {
+        if (!map) return base;
+        if (locale === 'zh_hant') return map['zh-TW'] || map['zh-Hant'] || map.zh || base;
+        if (locale === 'zh_hans') return map.zh || map['zh-CN'] || base;
+        return base;
+    };
     // 缺项逐条列在保存按钮旁: 按钮点不动时要能看到缺什么, 免得对着一个无反应的按钮无从下手。
     // 判定逻辑在 state.ts 的 channelSaveBlockers: 抽成纯函数才能被测到。
     // 订阅渠道"模型与凭据都不必填"这条规则如果只写在这里, 回退时只能靠手点按钮才会发现 ——
@@ -289,35 +302,129 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                         <p className="text-xs text-amber-600 dark:text-amber-400">{t('pluginProviderEmpty')}</p>
                                     )}
                                     {selectedPluginProvider && (
-                                        <p className="text-xs text-muted-foreground">
-                                            {t('pluginBaseUrlHint')}
-                                            {selectedPluginProvider.has_usage ? ` · ${t('pluginSupportsUsage')}` : ''}
-                                            {selectedPluginProvider.has_checkin ? ` · ${t('pluginSupportsCheckin')}` : ''}
-                                        </p>
+                                        <div className="space-y-2.5 rounded-xl border border-border bg-muted/25 p-3">
+                                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                <span className="rounded-md border border-border bg-background px-2 py-0.5 text-muted-foreground">
+                                                    {t('pluginMethodsCount', { count: selectedPluginProvider.methods?.length ?? 0 })}
+                                                </span>
+                                                {selectedPluginProvider.has_usage && (
+                                                    <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+                                                        {t('pluginSupportsUsage')}
+                                                    </span>
+                                                )}
+                                                {selectedPluginProvider.has_checkin && (
+                                                    <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
+                                                        {t('pluginSupportsCheckin')}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">
+                                                {t('pluginManagedEndpoint', {
+                                                    endpoint: selectedPluginProvider.base_url || t('pluginAutoEndpoint'),
+                                                })}
+                                            </p>
+                                            {matchedInstalledPlugin && (selectedPluginProvider.options ?? []).length > 0 && (
+                                                <div className="space-y-2 border-t border-border/60 pt-2">
+                                                    <p className="text-xs font-medium">{t('pluginOptionsHeading')}</p>
+                                                    {(selectedPluginProvider.options ?? []).map((opt) => {
+                                                        const curOpts = matchedInstalledPlugin.options ?? {};
+                                                        const checked =
+                                                            typeof curOpts[opt.key] === 'boolean'
+                                                                ? Boolean(curOpts[opt.key])
+                                                                : Boolean(opt.default);
+                                                        return (
+                                                            <label key={opt.key} className="flex items-start justify-between gap-3 cursor-pointer">
+                                                                <div className="space-y-0.5">
+                                                                    <span className="text-xs font-medium">
+                                                                        {localizedPluginText(opt.label, opt.labels)}
+                                                                    </span>
+                                                                    {(opt.description || opt.descriptions) && (
+                                                                        <p className="text-[11px] text-muted-foreground">
+                                                                            {localizedPluginText(opt.description ?? '', opt.descriptions)}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                                <Switch
+                                                                    checked={checked}
+                                                                    disabled={updatePluginOptions.isPending}
+                                                                    onCheckedChange={(v) =>
+                                                                        updatePluginOptions.mutate(
+                                                                            {
+                                                                                id: matchedInstalledPlugin.id,
+                                                                                options: { ...curOpts, [opt.key]: v },
+                                                                            },
+                                                                            {
+                                                                                onSuccess: () => toast.success(t('pluginOptionsSaved')),
+                                                                                onError: (e) => toast.error(e.message),
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                             )}
-                            {/*
-                              * 订阅/插件渠道也允许改地址(自建中转、企业专线), 只是不再是必填。
-                              * 藏起整个输入框会让这类用户无处可改, 与"平台描述是默认值不是强制值"矛盾。
-                              */}
-                            <div className="space-y-2">
-                                <Label htmlFor={`${idPrefix}-base-url`}>
-                                    {exemptBaseAndEmpty ? t('baseUrlOptional') : t('baseUrl')}
-                                </Label>
-                                <Input
-                                    id={`${idPrefix}-base-url`}
-                                    type="url"
-                                    value={state.base_url}
-                                    onChange={(e) => setState({ ...state, base_url: e.target.value })}
-                                    className="rounded-xl"
-                                    placeholder={isSubscription ? selectedSubPlatform?.base_url : isPlugin ? selectedPluginProvider?.base_url : undefined}
-                                    required={!exemptBaseAndEmpty}
-                                />
-                            </div>
-                            {/* 协议路径组(含视频基路径)独立成组件: 整张表单要挂在弹窗 Provider 上,
-                                而弹窗正文在 SSR 里渲染不出来, 抽出来才能直接断言输入框里的值。 */}
-                            <FormPaths state={state} setState={setState} idPrefix={idPrefix} />
+                            {isPlugin ? (
+                                <div className="rounded-xl border border-border/70 bg-muted/15">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPluginOverrides((prev) => !prev)}
+                                        className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                                    >
+                                        <span>{t('pluginConnectionOverrideToggle')}</span>
+                                        {showPluginOverrides ? (
+                                            <ChevronDown className="size-3.5" />
+                                        ) : (
+                                            <ChevronRight className="size-3.5" />
+                                        )}
+                                    </button>
+                                    {showPluginOverrides && (
+                                        <div className="space-y-3 border-t border-border/60 p-3">
+                                            <div className="space-y-2">
+                                                <Label htmlFor={`${idPrefix}-base-url`}>{t('baseUrlOptional')}</Label>
+                                                <Input
+                                                    id={`${idPrefix}-base-url`}
+                                                    type="url"
+                                                    value={state.base_url}
+                                                    onChange={(e) => setState({ ...state, base_url: e.target.value })}
+                                                    className="rounded-xl"
+                                                    placeholder={selectedPluginProvider?.base_url || undefined}
+                                                />
+                                            </div>
+                                            <FormPaths state={state} setState={setState} idPrefix={idPrefix} />
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <>
+                                    {/*
+                                      * 订阅渠道也允许改地址(自建中转、企业专线), 只是不再是必填。
+                                      * 藏起整个输入框会让这类用户无处可改, 与"平台描述是默认值不是强制值"矛盾。
+                                      */}
+                                    <div className="space-y-2">
+                                        <Label htmlFor={`${idPrefix}-base-url`}>
+                                            {exemptBaseAndEmpty ? t('baseUrlOptional') : t('baseUrl')}
+                                        </Label>
+                                        <Input
+                                            id={`${idPrefix}-base-url`}
+                                            type="url"
+                                            value={state.base_url}
+                                            onChange={(e) => setState({ ...state, base_url: e.target.value })}
+                                            className="rounded-xl"
+                                            placeholder={isSubscription ? selectedSubPlatform?.base_url : undefined}
+                                            required={!exemptBaseAndEmpty}
+                                        />
+                                    </div>
+                                    {/* 协议路径组(含视频基路径)独立成组件: 整张表单要挂在弹窗 Provider 上,
+                                        而弹窗正文在 SSR 里渲染不出来, 抽出来才能直接断言输入框里的值。 */}
+                                    <FormPaths state={state} setState={setState} idPrefix={idPrefix} />
+                                </>
+                            )}
                             {state.dialect === 'xunfei' && (
                                 <div className="text-xs text-muted-foreground leading-relaxed">{t('xunfeiConnectionHint')}</div>
                             )}

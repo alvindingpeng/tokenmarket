@@ -1889,7 +1889,13 @@
             "pluginConfirmDeviceAuth": "我已在网页确认，完成绑定",
             "pluginFinishSignIn": "提交并完成登录",
             "pluginCheckinBtn": "每日签到",
-            "pluginCheckinDone": "签到完成"
+            "pluginCheckinDone": "签到完成",
+            "pluginMethodsCount": "{count} 种登录方式",
+            "pluginManagedEndpoint": "上游调用地址：{endpoint}（由插件自动接管）",
+            "pluginAutoEndpoint": "插件动态解析",
+            "pluginOptionsHeading": "插件专属开关",
+            "pluginOptionsSaved": "插件选项已保存",
+            "pluginConnectionOverrideToggle": "高级连接覆盖（默认由插件自动接管，仅反代场景需要展开）"
         },
         "review": {
             "tabChannels": "渠道列表",
@@ -4130,7 +4136,27 @@
         "openChannel": "去配置渠道",
         "uninstalled": "插件已卸载",
         "desktopHintShort": "依赖本地桌面端环境",
-        "cloudReadyShort": "支持服务器云端运行"
+        "cloudReadyShort": "支持服务器云端运行",
+        "manageAccounts": "账号管理",
+        "accountsTitle": "{name} 账号管理",
+        "accountsSubtitle": "在此直接登录和维护该插件的账号、查看订阅余量与签到，完成后可前往渠道探测模型。",
+        "selectProvider": "选择插件供应商",
+        "preparingChannel": "正在准备插件关联渠道...",
+        "boundChannel": "关联渠道",
+        "channelAutoCreated": "已自动创建渠道",
+        "goDetectModels": "去渠道探测模型",
+        "pluginOptionsTitle": "插件专属选项",
+        "optionsSaved": "插件选项已保存并生效",
+        "addAccountTitle": "添加插件账号",
+        "addAccountBtn": "添加账号",
+        "signedInAccounts": "已登录账号（{count}）",
+        "probeBalance": "探测余额",
+        "balanceProbed": "余额探测完成",
+        "dailyCheckin": "每日签到",
+        "checkinDone": "签到完成：{ok}/{total} 成功",
+        "loadingAccounts": "正在加载账号列表...",
+        "noAccountsYet": "暂未登录账号，点击上方「添加账号」开始授权。",
+        "close": "关闭"
     },
     "accounts": {
         "title": "上游账号",

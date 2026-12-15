@@ -15,6 +15,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import {
+    useInstalledPlugins,
     useInstallPlugin,
     usePluginMarket,
     useRefreshPluginMarket,
@@ -22,6 +23,7 @@ import {
     useUninstallPlugin,
     type PluginMarketItem,
 } from '@/api/plugin';
+import { PluginAccountsDialog } from './PluginAccountsDialog';
 import { useSettingStore } from '@/stores/setting';
 import { useAppStore } from '@/stores/app';
 import { Button } from '@/components/ui/button';
@@ -99,10 +101,16 @@ export function Plugins() {
     const setCurrentPage = useAppStore((s) => s.setCurrentPage);
 
     const marketQuery = usePluginMarket();
+    const installedQuery = useInstalledPlugins();
     const refreshMarket = useRefreshPluginMarket();
     const installPlugin = useInstallPlugin();
     const togglePlugin = useTogglePlugin();
     const uninstallPlugin = useUninstallPlugin();
+
+    const installedById = useMemo(
+        () => new Map((installedQuery.data?.items ?? []).map((x) => [x.id, x])),
+        [installedQuery.data],
+    );
 
     const [search, setSearch] = useState('');
     const [tab, setTab] = useState<FilterTab>('all');
@@ -354,6 +362,20 @@ export function Plugins() {
                                             </span>
                                         </div>
                                         <div className="flex items-center gap-1.5">
+                                            {item.enabled && !item.load_error && (() => {
+                                                const inst = installedById.get(item.installed_id!);
+                                                const pids = (inst?.providers?.length ? inst.providers : item.providers) ?? [];
+                                                if (pids.length === 0) return null;
+                                                return (
+                                                    <PluginAccountsDialog
+                                                        providerIds={pids}
+                                                        pluginName={item.name || item.package}
+                                                        installedId={item.installed_id}
+                                                        currentOptions={inst?.options}
+                                                        onGoToChannel={() => setCurrentPage('channel')}
+                                                    />
+                                                );
+                                            })()}
                                             <Button
                                                 type="button"
                                                 size="sm"

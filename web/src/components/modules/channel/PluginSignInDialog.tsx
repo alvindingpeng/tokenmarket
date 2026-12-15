@@ -78,8 +78,50 @@ function PluginSignInDialogBody({
     onImported?: () => void;
 }) {
     const t = useTranslations('channel.form');
-    const locale = useSettingStore((s) => s.locale);
     const { setIsOpen } = useMorphingDialog();
+    const providersQuery = usePluginProviders();
+    const provider = useMemo(
+        () => (providersQuery.data ?? []).find((p) => p.id === providerId),
+        [providersQuery.data, providerId],
+    );
+
+    return (
+        <>
+            <MorphingDialogTitle className="text-base font-semibold">
+                {t('pluginSignInTitle', { provider: provider?.name || providerId })}
+            </MorphingDialogTitle>
+            <MorphingDialogDescription className="mt-1 text-xs text-muted-foreground">
+                {t('pluginSignInHint')}
+            </MorphingDialogDescription>
+            <PluginSignInForm
+                channelId={channelId}
+                providerId={providerId}
+                existingKeyNames={existingKeyNames}
+                onCancel={() => setIsOpen(false)}
+                onSuccess={() => {
+                    setIsOpen(false);
+                    onImported?.();
+                }}
+            />
+        </>
+    );
+}
+
+export function PluginSignInForm({
+    channelId,
+    providerId,
+    existingKeyNames,
+    onSuccess,
+    onCancel,
+}: {
+    channelId: number;
+    providerId: string;
+    existingKeyNames: string[];
+    onSuccess?: () => void;
+    onCancel?: () => void;
+}) {
+    const t = useTranslations('channel.form');
+    const locale = useSettingStore((s) => s.locale);
     const providersQuery = usePluginProviders();
     const beginMutation = useBeginPluginSignIn();
     const completeMutation = useCompletePluginSignIn();
@@ -125,8 +167,7 @@ function PluginSignInDialogBody({
                 onSuccess: (saved) => {
                     toast.success(t('pluginSignInSuccess', { name: saved.name }));
                     resetFlow();
-                    setIsOpen(false);
-                    onImported?.();
+                    onSuccess?.();
                 },
                 onError: (err) => toast.error(err.message),
             },
@@ -156,8 +197,7 @@ function PluginSignInDialogBody({
                     if (res.done && res.saved) {
                         toast.success(t('pluginSignInSuccess', { name: res.saved.name }));
                         resetFlow();
-                        setIsOpen(false);
-                        onImported?.();
+                        onSuccess?.();
                         return;
                     }
                     setPendingSession(res);
@@ -167,137 +207,130 @@ function PluginSignInDialogBody({
         );
     };
 
-    return (
-        <>
-            <MorphingDialogTitle className="text-base font-semibold">
-                {t('pluginSignInTitle', { provider: provider?.name || providerId })}
-            </MorphingDialogTitle>
-            <MorphingDialogDescription className="mt-1 text-xs text-muted-foreground">
-                {t('pluginSignInHint')}
-            </MorphingDialogDescription>
+    if (!provider) {
+        return <p className="mt-4 text-xs text-destructive">{t('pluginNotLoaded', { provider: providerId })}</p>;
+    }
 
-            {!provider ? (
-                <p className="mt-4 text-xs text-destructive">{t('pluginNotLoaded', { provider: providerId })}</p>
-            ) : !pendingSession ? (
-                <div className="mt-4 space-y-3">
-                    <div className="space-y-1.5">
-                        <Label>{t('keyName')}</Label>
-                        <Input
-                            value={keyName}
-                            onChange={(e) => setKeyName(e.target.value)}
-                            placeholder="key-1"
-                            className="rounded-xl"
-                        />
-                    </div>
+    return !pendingSession ? (
+        <div className="mt-4 space-y-3">
+            <div className="space-y-1.5">
+                <Label>{t('keyName')}</Label>
+                <Input
+                    value={keyName}
+                    onChange={(e) => setKeyName(e.target.value)}
+                    placeholder="key-1"
+                    className="rounded-xl"
+                />
+            </div>
 
-                    {methods.length > 0 && (
-                        <div className="space-y-1.5">
-                            <Label>{t('pluginAuthMethod')}</Label>
-                            <Select value={String(activeMethod?.index ?? 0)} onValueChange={(v) => setMethodIdx(Number(v))}>
-                                <SelectTrigger className="rounded-xl">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {methods.map((m) => (
-                                        <SelectItem key={m.index} value={String(m.index)}>
-                                            {localizedLabel(m.label, m.labels, locale)}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    )}
-
-                    {activeMethod?.type === 'api' && !activeMethod.keyless && !activeMethod.key_asked && (
-                        <div className="space-y-1.5">
-                            <Label>{localizedLabel(activeMethod.label, activeMethod.labels, locale)}</Label>
-                            <Input
-                                type="password"
-                                autoComplete="off"
-                                value={apiKeyInput}
-                                onChange={(e) => setApiKeyInput(e.target.value)}
-                                placeholder={activeMethod.placeholder || 'sk-...'}
-                                className="rounded-xl font-mono text-xs"
-                            />
-                        </div>
-                    )}
-
-                    {(activeMethod?.prompts ?? []).map((p) => (
-                        <div key={p.key} className="space-y-1.5">
-                            <Label>{localizedLabel(p.message, p.messages, locale)}</Label>
-                            <Input
-                                type={p.type === 'password' ? 'password' : 'text'}
-                                autoComplete="off"
-                                value={promptInputs[p.key] ?? ''}
-                                onChange={(e) => setPromptInputs((prev) => ({ ...prev, [p.key]: e.target.value }))}
-                                placeholder={p.placeholder || ''}
-                                className="rounded-xl text-xs"
-                            />
-                        </div>
-                    ))}
-
-                    <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={() => setIsOpen(false)} className="rounded-xl">
-                            {t('pluginCancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            disabled={beginMutation.isPending || !activeMethod}
-                            onClick={handleBegin}
-                            className="rounded-xl gap-1.5"
-                        >
-                            {beginMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
-                            {t('pluginStartAuth')}
-                        </Button>
-                    </div>
-                </div>
-            ) : (
-                <div className="mt-4 space-y-3">
-                    {pendingSession.url && (
-                        <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
-                            <a
-                                href={pendingSession.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline break-all"
-                            >
-                                <ExternalLink className="size-3.5 shrink-0" />
-                                {pendingSession.url}
-                            </a>
-                            {pendingSession.instructions && (
-                                <p className="text-xs text-muted-foreground whitespace-pre-wrap">{pendingSession.instructions}</p>
-                            )}
-                        </div>
-                    )}
-
-                    {pendingSession.wait_mode !== 'auto' && (
-                        <div className="space-y-1.5">
-                            <Label>{t('pluginCallbackLabel')}</Label>
-                            <Input
-                                value={callbackCode}
-                                onChange={(e) => setCallbackCode(e.target.value)}
-                                placeholder={t('pluginCallbackPlaceholder')}
-                                className="rounded-xl font-mono text-xs"
-                            />
-                        </div>
-                    )}
-
-                    <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={resetFlow} className="rounded-xl">
-                            {t('pluginBack')}
-                        </Button>
-                        <Button
-                            type="button"
-                            disabled={completeMutation.isPending || (pendingSession.wait_mode !== 'auto' && !callbackCode.trim())}
-                            onClick={() => handleComplete(pendingSession.session!, callbackCode)}
-                            className="rounded-xl gap-1.5"
-                        >
-                            {completeMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
-                            {pendingSession.wait_mode === 'auto' ? t('pluginConfirmDeviceAuth') : t('pluginFinishSignIn')}
-                        </Button>
-                    </div>
+            {methods.length > 0 && (
+                <div className="space-y-1.5">
+                    <Label>{t('pluginAuthMethod')}</Label>
+                    <Select value={String(activeMethod?.index ?? 0)} onValueChange={(v) => setMethodIdx(Number(v))}>
+                        <SelectTrigger className="rounded-xl">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {methods.map((m) => (
+                                <SelectItem key={m.index} value={String(m.index)}>
+                                    {localizedLabel(m.label, m.labels, locale)}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
                 </div>
             )}
-        </>
+
+            {activeMethod?.type === 'api' && !activeMethod.keyless && !activeMethod.key_asked && (
+                <div className="space-y-1.5">
+                    <Label>{localizedLabel(activeMethod.label, activeMethod.labels, locale)}</Label>
+                    <Input
+                        type="password"
+                        autoComplete="off"
+                        value={apiKeyInput}
+                        onChange={(e) => setApiKeyInput(e.target.value)}
+                        placeholder={activeMethod.placeholder || 'sk-...'}
+                        className="rounded-xl font-mono text-xs"
+                    />
+                </div>
+            )}
+
+            {(activeMethod?.prompts ?? []).map((p) => (
+                <div key={p.key} className="space-y-1.5">
+                    <Label>{localizedLabel(p.message, p.messages, locale)}</Label>
+                    <Input
+                        type={p.type === 'password' ? 'password' : 'text'}
+                        autoComplete="off"
+                        value={promptInputs[p.key] ?? ''}
+                        onChange={(e) => setPromptInputs((prev) => ({ ...prev, [p.key]: e.target.value }))}
+                        placeholder={p.placeholder || ''}
+                        className="rounded-xl text-xs"
+                    />
+                </div>
+            ))}
+
+            <div className="flex justify-end gap-2 pt-2">
+                {onCancel && (
+                    <Button type="button" variant="outline" onClick={onCancel} className="rounded-xl">
+                        {t('pluginCancel')}
+                    </Button>
+                )}
+                <Button
+                    type="button"
+                    disabled={beginMutation.isPending || !activeMethod}
+                    onClick={handleBegin}
+                    className="rounded-xl gap-1.5"
+                >
+                    {beginMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
+                    {t('pluginStartAuth')}
+                </Button>
+            </div>
+        </div>
+    ) : (
+        <div className="mt-4 space-y-3">
+            {pendingSession.url && (
+                <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+                    <a
+                        href={pendingSession.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline break-all"
+                    >
+                        <ExternalLink className="size-3.5 shrink-0" />
+                        {pendingSession.url}
+                    </a>
+                    {pendingSession.instructions && (
+                        <p className="text-xs text-muted-foreground whitespace-pre-wrap">{pendingSession.instructions}</p>
+                    )}
+                </div>
+            )}
+
+            {pendingSession.wait_mode !== 'auto' && (
+                <div className="space-y-1.5">
+                    <Label>{t('pluginCallbackLabel')}</Label>
+                    <Input
+                        value={callbackCode}
+                        onChange={(e) => setCallbackCode(e.target.value)}
+                        placeholder={t('pluginCallbackPlaceholder')}
+                        className="rounded-xl font-mono text-xs"
+                    />
+                </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={resetFlow} className="rounded-xl">
+                    {t('pluginBack')}
+                </Button>
+                <Button
+                    type="button"
+                    disabled={completeMutation.isPending || (pendingSession.wait_mode !== 'auto' && !callbackCode.trim())}
+                    onClick={() => handleComplete(pendingSession.session!, callbackCode)}
+                    className="rounded-xl gap-1.5"
+                >
+                    {completeMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
+                    {pendingSession.wait_mode === 'auto' ? t('pluginConfirmDeviceAuth') : t('pluginFinishSignIn')}
+                </Button>
+            </div>
+        </div>
     );
 }

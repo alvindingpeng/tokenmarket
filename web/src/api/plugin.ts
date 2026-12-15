@@ -110,6 +110,21 @@ export type PluginCheckinResult = {
     message?: string;
 };
 
+export type PluginChannelBrief = {
+    id: number;
+    name: string;
+    enabled: boolean;
+    key_count: number;
+};
+
+export type PluginEnsureChannelResponse = {
+    provider_id: string;
+    channel_id: number;
+    channel_name: string;
+    created: boolean;
+    channels: PluginChannelBrief[];
+};
+
 export function usePluginMarket(enabled = true) {
     return useQuery({
         queryKey: ['plugins', 'market'],
@@ -256,6 +271,20 @@ export function usePluginCheckin() {
             }),
         onSuccess: (_, vars) => {
             void qc.invalidateQueries({ queryKey: ['channelQuotaStatus', vars.channel_id] });
+        },
+    });
+}
+
+export function useEnsurePluginChannel() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (provider_id: string) =>
+            apiRequest<PluginEnsureChannelResponse>('/api/v1/plugins/ensure-channel', {
+                method: 'POST',
+                body: { provider_id },
+            }),
+        onSuccess: () => {
+            void qc.invalidateQueries({ queryKey: ['channels'] });
         },
     });
 }

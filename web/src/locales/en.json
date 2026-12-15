@@ -1889,7 +1889,13 @@
             "pluginConfirmDeviceAuth": "Confirm device authorization",
             "pluginFinishSignIn": "Complete sign-in",
             "pluginCheckinBtn": "Daily check-in",
-            "pluginCheckinDone": "Check-in completed"
+            "pluginCheckinDone": "Check-in completed",
+            "pluginMethodsCount": "{count} sign-in methods",
+            "pluginManagedEndpoint": "Upstream endpoint: {endpoint} (managed by plugin)",
+            "pluginAutoEndpoint": "resolved dynamically by plugin",
+            "pluginOptionsHeading": "Plugin Options",
+            "pluginOptionsSaved": "Plugin options saved",
+            "pluginConnectionOverrideToggle": "Advanced connection overrides (managed by plugin by default)"
         },
         "review": {
             "tabChannels": "Channels",
@@ -4130,7 +4136,27 @@
         "openChannel": "Channels",
         "uninstalled": "Plugin uninstalled",
         "desktopHintShort": "Requires local desktop GUI",
-        "cloudReadyShort": "Cloud server ready"
+        "cloudReadyShort": "Cloud server ready",
+        "manageAccounts": "Accounts",
+        "accountsTitle": "{name} Accounts",
+        "accountsSubtitle": "Sign in and maintain accounts, probe subscription balances, and run daily check-ins here before discovering models in Channels.",
+        "selectProvider": "Select Plugin Provider",
+        "preparingChannel": "Preparing backing plugin channel...",
+        "boundChannel": "Channel",
+        "channelAutoCreated": "Channel auto-created",
+        "goDetectModels": "Detect Models",
+        "pluginOptionsTitle": "Plugin Options",
+        "optionsSaved": "Plugin options saved",
+        "addAccountTitle": "Add Plugin Account",
+        "addAccountBtn": "Add Account",
+        "signedInAccounts": "Signed-in Accounts ({count})",
+        "probeBalance": "Probe Balance",
+        "balanceProbed": "Balance probe completed",
+        "dailyCheckin": "Daily Check-in",
+        "checkinDone": "Check-in finished: {ok}/{total} succeeded",
+        "loadingAccounts": "Loading accounts...",
+        "noAccountsYet": "No accounts signed in yet. Click \"Add Account\" above to authorize.",
+        "close": "Close"
     },
     "accounts": {
         "title": "Upstream accounts",
