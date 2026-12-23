@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
 	"github.com/alvindingpeng/switchyard/internal/server/middleware"
 	"github.com/alvindingpeng/switchyard/internal/server/resp"
@@ -23,6 +24,12 @@ func init() {
 		AddRoute(
 			router.NewRoute("/snapshot/:id", http.MethodGet).
 				Handle(getChannelQualityTrend),
+		).
+		AddRoute(
+			router.NewRoute("/:id/trust", http.MethodPost).
+				Use(middleware.RequireJSON()).
+				Allow(model.RoleAdmin).
+				Handle(overrideChannelTrust),
 		)
 }
 
@@ -55,6 +62,27 @@ func getChannelQualityTrend(c *gin.Context) {
 		return
 	}
 	resp.Success(c, gin.H{"channel_id": channelID, "trend": summary.Trend})
+}
+
+// overrideChannelTrust 管理员手动将渠道直接转正(trusted)或重置观察期(observing)。
+func overrideChannelTrust(c *gin.Context) {
+	channelID, ok := parseChannelIDParam(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		TrustLevel string `json:"trust_level"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.TrustLevel == "" {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	summary, err := op.ChannelTrustOverride(c.Request.Context(), channelID, req.TrustLevel, scopeOf(c).ID)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, summary)
 }
 
 // parseChannelIDParam 解析 :id 路径参数; 非法时直接写 400 并返回 false, 调用方据此提前返回。

@@ -1968,7 +1968,11 @@
             "dayTooltip": "{date} · 等級 {grade} · 成功率 {rate}% · {latency}ms · 可用率 {uptime}%",
             "successShort": "成功率 {rate}%",
             "avgWait": "均耗時 {ms}ms",
-            "uptimeShort": "可用率 {uptime}%"
+            "uptimeShort": "可用率 {uptime}%",
+            "promoteNow": "直接轉正",
+            "promoteSuccess": "渠道已手動轉正為正式信任",
+            "resetObservation": "重新觀察",
+            "resetObservationSuccess": "已重設渠道觀察期視窗"
         },
         "settings": {
             "saved": "已儲存",

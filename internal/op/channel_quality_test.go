@@ -115,8 +115,26 @@ func TestChannelTrustEvaluateProbationThenRevoke(t *testing.T) {
 	if afterFirst.ObservationUntil == nil || !afterFirst.ObservationUntil.After(time.Now()) {
 		t.Fatalf("probation should extend observation_until into the future")
 	}
+	if afterFirst.ObservationStart == nil || time.Since(*afterFirst.ObservationStart) > time.Minute {
+		t.Fatalf("probation should reset observation_start to now, got %v", afterFirst.ObservationStart)
+	}
 
-	// 第二轮仍不达标 → revoked。
+	// 在新的 probation 窗口内写入今日不达标样本并到期 → 第二轮评估应进 revoked。
+	pastStart := time.Now().AddDate(0, 0, -8)
+	pastUntil := time.Now().Add(-time.Hour)
+	if err := db.GetDB().Model(&model.Channel{}).Where("id = ?", channel.ID).Updates(map[string]any{
+		"observation_start": &pastStart,
+		"observation_until": &pastUntil,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.GetDB().Create(&model.StatsChannelDaily{
+		ChannelID:    channel.ID,
+		Date:         time.Now().Format("20060102"),
+		StatsMetrics: model.StatsMetrics{RequestSuccess: 10, RequestFailed: 20},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := ChannelTrustEvaluate(context.Background()); err != nil {
 		t.Fatalf("evaluate 2: %v", err)
 	}
@@ -140,16 +158,60 @@ func TestChannelTrustEvaluateWaitsForSamples(t *testing.T) {
 	}
 }
 
-// TestChannelTrustEvaluateExpiredNoSamples 观察期已到期但完全没样本 → probation(无法证明质量)。
-func TestChannelTrustEvaluateExpiredNoSamples(t *testing.T) {
+// TestChannelTrustEvaluateExpiredLowSamplesExtendsWindow 观察期到期但样本不足(低频/备用渠道)应顺延窗口而非降级。
+func TestChannelTrustEvaluateExpiredLowSamplesExtendsWindow(t *testing.T) {
 	trustTestEnv(t)
-	channel := seedObservationChannel(t, 0, 0, 10)
+	channel := seedObservationChannel(t, 15, 0, 10)
+	prevUntil := *channel.ObservationUntil
 
 	if err := ChannelTrustEvaluate(context.Background()); err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
-	if got := loadTrust(t, channel.ID); got.TrustLevel != model.ChannelTrustProbation {
-		t.Fatalf("trust_level = %q, want probation (expired without samples)", got.TrustLevel)
+	got := loadTrust(t, channel.ID)
+	if got.TrustLevel != model.ChannelTrustObserving {
+		t.Fatalf("trust_level = %q, want observing (low-volume healthy channel must extend, not demote)", got.TrustLevel)
+	}
+	if got.ObservationUntil == nil || !got.ObservationUntil.After(prevUntil) {
+		t.Fatalf("observation_until should be extended past %v, got %v", prevUntil, got.ObservationUntil)
+	}
+}
+
+// TestChannelTrustEvaluateSkipsDisabledChannel 停用渠道不消耗观察期也不被降级。
+func TestChannelTrustEvaluateSkipsDisabledChannel(t *testing.T) {
+	trustTestEnv(t)
+	channel := seedObservationChannel(t, 10, 90, 10)
+	if err := db.GetDB().Model(&model.Channel{}).Where("id = ?", channel.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := ChannelTrustEvaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got := loadTrust(t, channel.ID); got.TrustLevel != model.ChannelTrustObserving {
+		t.Fatalf("disabled channel trust_level = %q, want observing", got.TrustLevel)
+	}
+}
+
+// TestChannelTrustOverridePromoteAndReset 管理员可手动转正(trusted)或重置观察期(observing)并同步缓存。
+func TestChannelTrustOverridePromoteAndReset(t *testing.T) {
+	trustTestEnv(t)
+	channel := seedObservationChannel(t, 0, 0, 10)
+	if err := db.GetDB().Model(&model.Channel{}).Where("id = ?", channel.ID).Update("trust_level", model.ChannelTrustRevoked).Error; err != nil {
+		t.Fatal(err)
+	}
+	channel.TrustLevel = model.ChannelTrustRevoked
+	channelCache.Set(channel.ID, channel)
+
+	summary, err := ChannelTrustOverride(context.Background(), channel.ID, model.ChannelTrustTrusted, 1)
+	if err != nil || summary.TrustLevel != model.ChannelTrustTrusted {
+		t.Fatalf("override to trusted: summary=%+v err=%v", summary, err)
+	}
+	if lvl, ok := ChannelTrustLevelOf(channel.ID); !ok || lvl != model.ChannelTrustTrusted {
+		t.Fatalf("cached trust_level = (%q, %v), want trusted", lvl, ok)
+	}
+
+	reset, err := ChannelTrustOverride(context.Background(), channel.ID, model.ChannelTrustObserving, 1)
+	if err != nil || reset.TrustLevel != model.ChannelTrustObserving || !reset.Observing || reset.ObservationUntil == nil {
+		t.Fatalf("override to observing: summary=%+v err=%v", reset, err)
 	}
 }
 

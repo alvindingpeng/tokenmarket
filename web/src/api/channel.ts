@@ -444,6 +444,22 @@ export function useChannelQuality(channelId: number, days = 30, enabled = true) 
     });
 }
 
+export function useOverrideChannelTrust() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, trust_level }: { id: number; trust_level: 'trusted' | 'observing' }) =>
+            apiRequest<ChannelQualitySummary>(`/api/v1/channel/quality/${id}/trust`, {
+                method: 'POST',
+                body: { trust_level },
+            }),
+        onSuccess: (data, variables) => {
+            queryClient.setQueryData(['channels', 'quality', variables.id, 30], data);
+            void queryClient.invalidateQueries({ queryKey: ['channels', 'quality', variables.id] });
+            void queryClient.invalidateQueries({ queryKey: ['channels'] });
+        },
+    });
+}
+
 // channelGrantListQueryOptions 供分组页查询可选授权。
 // 与渠道列表分开: 选取成员只需名称与可用性, 拉整份渠道会连带路径, 代理与凭据明文。
 export const channelGrantListQueryOptions = queryOptions({

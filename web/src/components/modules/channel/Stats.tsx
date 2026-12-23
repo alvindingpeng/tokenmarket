@@ -26,12 +26,14 @@ import {
     useChannelDailyStats,
     useChannelQuality,
     useDeleteChannel,
+    useOverrideChannelTrust,
     useResetChannelBreaker,
 } from '@/api/channel';
 import { GradeBadge, ObservationProgress, QualityTrend, TrustBadge } from './QualityBadge';
 import { type StatsMetricsFormatted } from '@/api/stats';
 import { formatTime } from '@/lib/utils';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/api/user';
 import { EgressHealth } from './EgressHealth';
 import { ChannelProfitPanel } from './Profit';
@@ -142,9 +144,10 @@ function TrendPanel({ channelId, models }: { channelId: number; models: TrendMod
 // 渠道的编辑与删除入口也在此: 卡片只负责打开弹窗, 需要看清指标后才动手的操作都收在头部
 // QualityPanel 展示渠道质量等级、观察期进度与近 30 天趋势(P2/P3)。
 // 数据每天才更新一次, 故不轮询; 面板本身随弹窗挂载/卸载, 天然只在查看详情时请求。
-function QualityPanel({ channelId, trustLevel }: { channelId: number; trustLevel?: ChannelTrustLevel }) {
+function QualityPanel({ channelId, trustLevel, isAdmin }: { channelId: number; trustLevel?: ChannelTrustLevel; isAdmin: boolean }) {
     const t = useTranslations('channel.quality');
     const { data, isLoading } = useChannelQuality(channelId, 30);
+    const overrideTrust = useOverrideChannelTrust();
     if (isLoading) {
         return <div className="h-20 animate-pulse rounded-2xl border bg-card" />;
     }
@@ -152,13 +155,56 @@ function QualityPanel({ channelId, trustLevel }: { channelId: number; trustLevel
         return null;
     }
     const yesterday = data.yesterday;
+    const effectiveLevel = data.trust_level ?? trustLevel;
     return (
         <section data-share-exclude className="rounded-2xl border bg-card p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('title')}</h4>
-                <div className="flex items-center gap-1.5">
-                    <TrustBadge level={data.trust_level ?? trustLevel} />
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <TrustBadge level={effectiveLevel} />
                     <GradeBadge grade={yesterday?.grade} />
+                    {isAdmin && effectiveLevel && effectiveLevel !== 'trusted' && (
+                        <>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={overrideTrust.isPending}
+                                onClick={() =>
+                                    overrideTrust.mutate(
+                                        { id: channelId, trust_level: 'trusted' },
+                                        {
+                                            onSuccess: () => toast.success(t('promoteSuccess')),
+                                            onError: (e) => toast.error(e.message),
+                                        },
+                                    )
+                                }
+                                className="h-6 rounded-lg px-2 text-[11px]"
+                            >
+                                {t('promoteNow')}
+                            </Button>
+                            {(effectiveLevel === 'probation' || effectiveLevel === 'revoked') && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={overrideTrust.isPending}
+                                    onClick={() =>
+                                        overrideTrust.mutate(
+                                            { id: channelId, trust_level: 'observing' },
+                                            {
+                                                onSuccess: () => toast.success(t('resetObservationSuccess')),
+                                                onError: (e) => toast.error(e.message),
+                                            },
+                                        )
+                                    }
+                                    className="h-6 rounded-lg px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                >
+                                    {t('resetObservation')}
+                                </Button>
+                            )}
+                        </>
+                    )}
                 </div>
             </div>
             {/* 观察期进度只在未转正时出现: 转正后展示进度条毫无意义, 只会占地方。 */}
@@ -460,7 +506,7 @@ export function ChannelStats({ channel, onEdit }: {
                     </dl>
                     {/* 质量与观察期(P2/P3): 只有展开详情才拉取 —— 列表页不需要逐卡请求质量接口。
                         观察期进度条与质量趋势并列: 前者解释"为什么还没转正", 后者解释"转正后表现如何"。 */}
-                    <QualityPanel channelId={channel.channel_id} trustLevel={channel.trust_level} />
+                    <QualityPanel channelId={channel.channel_id} trustLevel={channel.trust_level} isAdmin={isAdmin} />
                     <EgressHealth channelId={channel.channel_id} />
                 </section>
 

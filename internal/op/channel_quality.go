@@ -68,21 +68,33 @@ func ChannelTrustStart(tx *gorm.DB, channelID int) error {
 		}).Error
 }
 
+func observationFailMinSamples(minSamples int) int64 {
+	// 判定「质量不达标」的最低样本门槛：至少 20 次请求（或当 minSamples 更小时取 minSamples），
+	// 避免低频/备用渠道仅因流量少或偶发 1~2 次波动就被误降为 probation / revoked。
+	if minSamples <= 0 {
+		return 1
+	}
+	if minSamples < 20 {
+		return int64(minSamples)
+	}
+	return 20
+}
+
 // ChannelTrustEvaluate 逐渠道评估观察期(P2 日任务)。
 //
-// 判定只用「观察期内的累计数据」, 口径与设计稿一致:
-//   - 请求数达 observationMinSamples 且成功率 >= observationSuccessFloor → 转正 trusted;
-//   - 请求数达标但成功率不达标 → 首次 probation(延长一轮), 已 probation 再不合格 → revoked(收回发布);
-//   - 观察期未到期且样本不足 → 保持 observing, 等数据; 到期仍无样本 → probation(无法证明质量, 不给转正)。
+// 判定只用「观察期内的累计数据」，将「样本不足」与「质量不达标」严格拆分：
+//   - 只评估已启用(enabled=true)且已过审(approved)的渠道；停用渠道不消耗观察期也不降级；
+//   - 请求数达 observationMinSamples 且成功率 >= observationSuccessFloor → 转正 trusted；
+//   - 观察期到期但样本不足(或低频且当前成功率达标) → 顺延一轮观察窗口，保持当前级别，不误杀备用渠道；
+//   - 样本达到最低失败门槛且成功率低于下限 → 首次 probation（重置 observation_start 并延长一轮），已 probation 再不合格 → revoked。
 //
-// 转正/降级都写审计, 便于事后解释「这个渠道为什么被收回」。
+// 转正/顺延/降级都写审计并同步内存缓存。
 func ChannelTrustEvaluate(ctx context.Context) error {
 	dbConn := db.GetDB().WithContext(ctx)
 
-	// 只评估已过审渠道: 观察期是「审核通过之后」的阶段, 未过审渠道本来就不能发布,
-	// 对它们做降级毫无意义, 只会在审核队列里制造一堆看不懂的 revoked。
+	// 只评估已启用且已过审渠道: 未启用或未过审渠道没有真实流量, 不应消耗观察期或被误降级。
 	var channels []model.Channel
-	if err := dbConn.Where("trust_level IN ? AND review_status = ?", []string{
+	if err := dbConn.Where("enabled = ? AND trust_level IN ? AND review_status = ?", true, []string{
 		model.ChannelTrustObserving, model.ChannelTrustProbation,
 	}, model.ChannelReviewApproved).Find(&channels).Error; err != nil {
 		return fmt.Errorf("failed to load channels for trust evaluation: %w", err)
@@ -92,21 +104,16 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 	}
 
 	minSamples := observationMinSamples()
+	failMinSamples := observationFailMinSamples(minSamples)
 	floor := observationSuccessFloor()
 	now := time.Now()
 
 	for _, channel := range channels {
 		// 没有观察期窗口的渠道一律跳过, 不参与判定。
-		// 存量渠道(本能力上线前就已存在)由迁移 021 一次性标为 trusted, 不该被追溯性判成观察期:
-		// 若在这里按「无窗口 ⇒ 视为已到期 ⇒ 无观察期样本 ⇒ 不达标」处理, 首次运行会把全站老渠道
-		// 批量打成 probation, 等于给它们的评分统一乘 0.70 —— 一次真实的线上回归。
-		// 这里只做防御性跳过: 窗口为空说明数据异常, 保持现状比误判安全。
 		if channel.ObservationStart == nil {
 			log.Warnf("trust eval: channel %d has no observation window, skipping", channel.ID)
 			continue
 		}
-		// 统计窗口: 观察期起点到今天。
-		// 用累计而非「昨日单日」: 一次抖动不该决定新渠道的生死, 观察期本就是看整体表现。
 		start := *channel.ObservationStart
 		if !channel.ObservationStart.Before(now) {
 			start = now.AddDate(0, 0, -observationDays())
@@ -128,14 +135,14 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 			successRate = float64(success) / float64(total)
 		}
 
-		// 未到期且样本不足: 继续等, 既不算达标也不算不达标。
-		// 到期(或已 probation 一轮)仍无足够样本 → 无法证明质量, 按不达标处理。
 		expired := channel.ObservationUntil == nil || !now.Before(*channel.ObservationUntil)
 		if total < int64(minSamples) && !expired {
 			continue
 		}
 
 		passed := total >= int64(minSamples) && successRate >= floor
+		// 到期但样本不足：若样本尚未达到失败判定门槛，或当前成功率已达标，仅顺延观察窗口，不降级。
+		lowVolumeGrace := expired && total < int64(minSamples) && (total < failMinSamples || successRate >= floor)
 		switch {
 		case passed:
 			if channel.TrustLevel == model.ChannelTrustTrusted {
@@ -146,31 +153,42 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 				log.Warnf("trust eval: promote channel %d failed: %v", channel.ID, err)
 				continue
 			}
-			channelCacheUpdateTrust(channel.ID, model.ChannelTrustTrusted)
+			channelCacheUpdateObservation(channel.ID, model.ChannelTrustTrusted, nil, nil)
 			auditTrust(ctx, channel.ID, "channel.trust_promote",
 				fmt.Sprintf("samples=%d success_rate=%.4f floor=%.4f", total, successRate, floor))
+		case lowVolumeGrace:
+			until := now.AddDate(0, 0, observationDays())
+			if err := dbConn.Model(&model.Channel{}).Where("id = ?", channel.ID).
+				Update("observation_until", &until).Error; err != nil {
+				log.Warnf("trust eval: extend channel %d failed: %v", channel.ID, err)
+				continue
+			}
+			channelCacheUpdateObservation(channel.ID, channel.TrustLevel, nil, &until)
+			auditTrust(ctx, channel.ID, "channel.trust_extend",
+				fmt.Sprintf("samples=%d min_samples=%d success_rate=%.4f (extended for low volume)", total, minSamples, successRate))
 		case channel.TrustLevel == model.ChannelTrustProbation:
-			// 已经是延长观察仍不达标 → 收回发布资格。
+			// 已经是延长观察仍明确不达标 → 收回发布资格。
 			if err := dbConn.Model(&model.Channel{}).Where("id = ?", channel.ID).
 				Update("trust_level", model.ChannelTrustRevoked).Error; err != nil {
 				log.Warnf("trust eval: revoke channel %d failed: %v", channel.ID, err)
 				continue
 			}
-			channelCacheUpdateTrust(channel.ID, model.ChannelTrustRevoked)
+			channelCacheUpdateObservation(channel.ID, model.ChannelTrustRevoked, nil, nil)
 			auditTrust(ctx, channel.ID, "channel.trust_revoke",
 				fmt.Sprintf("samples=%d success_rate=%.4f floor=%.4f (probation failed)", total, successRate, floor))
 		default:
-			// 首次不达标: 延长一轮观察而不是直接收回, 给新渠道一次自我修正的机会。
+			// 首次不达标: 重置 observation_start 并延长一轮观察，让渠道修复后凭新周期表现重新证明质量。
 			until := now.AddDate(0, 0, observationDays())
 			if err := dbConn.Model(&model.Channel{}).Where("id = ?", channel.ID).
 				Updates(map[string]any{
 					"trust_level":       model.ChannelTrustProbation,
+					"observation_start": &now,
 					"observation_until": &until,
 				}).Error; err != nil {
 				log.Warnf("trust eval: probation channel %d failed: %v", channel.ID, err)
 				continue
 			}
-			channelCacheUpdateTrust(channel.ID, model.ChannelTrustProbation)
+			channelCacheUpdateObservation(channel.ID, model.ChannelTrustProbation, &now, &until)
 			auditTrust(ctx, channel.ID, "channel.trust_probation",
 				fmt.Sprintf("samples=%d success_rate=%.4f floor=%.4f", total, successRate, floor))
 		}
@@ -178,14 +196,52 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 	return nil
 }
 
-// channelCacheUpdateTrust 同步进程内渠道副本的信任级别。
-// 不回读整行: 评估只改这一个字段, 从库里重查会把并发改动一起卷进来。
-func channelCacheUpdateTrust(channelID int, trustLevel string) {
+// ChannelTrustOverride 允许管理员手动调整渠道信任级别：直接转正(trusted)或重置观察期(observing)。
+func ChannelTrustOverride(ctx context.Context, channelID int, target string, actorID uint) (ChannelQualitySummary, error) {
+	if target != model.ChannelTrustTrusted && target != model.ChannelTrustObserving {
+		return ChannelQualitySummary{}, fmt.Errorf("unsupported trust_level %q (want trusted or observing)", target)
+	}
+	dbConn := db.GetDB().WithContext(ctx)
+	var ch model.Channel
+	if err := dbConn.First(&ch, channelID).Error; err != nil {
+		return ChannelQualitySummary{}, fmt.Errorf("channel not found")
+	}
+	now := time.Now()
+	var startPtr, untilPtr *time.Time
+	updates := map[string]any{"trust_level": target}
+	action := "channel.trust_manual_promote"
+	if target == model.ChannelTrustObserving {
+		until := now.AddDate(0, 0, observationDays())
+		startPtr = &now
+		untilPtr = &until
+		updates["observation_start"] = startPtr
+		updates["observation_until"] = untilPtr
+		action = "channel.trust_manual_reset"
+	}
+	if err := dbConn.Model(&model.Channel{}).Where("id = ?", channelID).Updates(updates).Error; err != nil {
+		return ChannelQualitySummary{}, err
+	}
+	channelCacheUpdateObservation(channelID, target, startPtr, untilPtr)
+	_ = AuditLogAdd(ctx, actorID, action, fmt.Sprintf("channel#%d", channelID),
+		fmt.Sprintf("from=%s to=%s", ch.TrustLevel, target))
+	return ChannelQualityGet(channelID, 30, model.Scope{ID: actorID, Role: model.RoleAdmin})
+}
+
+// channelCacheUpdateObservation 同步进程内渠道副本的信任级别与观察期窗口。
+func channelCacheUpdateObservation(channelID int, trustLevel string, start, until *time.Time) {
 	channel, ok := channelCache.Get(channelID)
 	if !ok {
 		return
 	}
 	channel.TrustLevel = trustLevel
+	if start != nil {
+		t := *start
+		channel.ObservationStart = &t
+	}
+	if until != nil {
+		t := *until
+		channel.ObservationUntil = &t
+	}
 	setChannelCachePreservingQuota(channel)
 }
 

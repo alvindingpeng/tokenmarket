@@ -1968,7 +1968,11 @@
             "dayTooltip": "{date} · grade {grade} · success {rate}% · {latency}ms · uptime {uptime}%",
             "successShort": "Success {rate}%",
             "avgWait": "Avg {ms}ms",
-            "uptimeShort": "Uptime {uptime}%"
+            "uptimeShort": "Uptime {uptime}%",
+            "promoteNow": "Promote",
+            "promoteSuccess": "Channel promoted to trusted",
+            "resetObservation": "Reset Observation",
+            "resetObservationSuccess": "Channel observation window reset"
         },
         "settings": {
             "saved": "Saved",
