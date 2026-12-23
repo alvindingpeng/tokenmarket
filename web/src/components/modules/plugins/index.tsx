@@ -12,6 +12,7 @@ import {
     Plus,
     RefreshCw,
     Search,
+    Star,
     Trash2,
 } from 'lucide-react';
 import {
@@ -42,7 +43,9 @@ import {
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
 
-type FilterTab = 'all' | 'installed' | 'native' | 'paste_callback';
+type FilterTab = 'all' | 'official' | 'installed' | 'native' | 'paste_callback';
+
+const MARKET_PAGE_SIZE = 48;
 
 function ManualInstallDialogBody({
     installing,
@@ -114,6 +117,7 @@ export function Plugins() {
 
     const [search, setSearch] = useState('');
     const [tab, setTab] = useState<FilterTab>('all');
+    const [visibleCount, setVisibleCount] = useState(MARKET_PAGE_SIZE);
     const [installingPkg, setInstallingPkg] = useState<string | null>(null);
 
     const runtime = marketQuery.data?.runtime;
@@ -125,6 +129,7 @@ export function Plugins() {
     const filtered = useMemo(() => {
         const kw = search.trim().toLowerCase();
         return rawItems.filter((item) => {
+            if (tab === 'official' && item.catalog_tier !== 'official') return false;
             if (tab === 'installed' && !item.installed) return false;
             if (tab === 'native' && item.cloud_support !== 'native') return false;
             if (tab === 'paste_callback' && item.cloud_support !== 'paste_callback') return false;
@@ -134,12 +139,16 @@ export function Plugins() {
             return (
                 item.name.toLowerCase().includes(kw) ||
                 item.package.toLowerCase().includes(kw) ||
+                (item.repo ?? '').toLowerCase().includes(kw) ||
                 (item.providers ?? []).some((p) => p.toLowerCase().includes(kw)) ||
                 summaryZh.toLowerCase().includes(kw) ||
                 summaryEn.toLowerCase().includes(kw)
             );
         });
     }, [rawItems, search, tab]);
+
+    const visibleItems = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+    const remainingCount = Math.max(0, filtered.length - visibleItems.length);
 
     const installedCount = useMemo(() => rawItems.filter((x) => x.installed).length, [rawItems]);
 
@@ -260,7 +269,10 @@ export function Plugins() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => {
+                            setSearch(e.target.value);
+                            setVisibleCount(MARKET_PAGE_SIZE);
+                        }}
                         placeholder={t('searchPlaceholder')}
                         className="pl-9 rounded-xl"
                     />
@@ -268,6 +280,7 @@ export function Plugins() {
                 <div className="flex flex-wrap items-center gap-1.5">
                     {([
                         ['all', t('tabAll')],
+                        ['official', t('tabOfficial')],
                         ['installed', t('tabInstalled')],
                         ['native', t('tabNative')],
                         ['paste_callback', t('tabPasteCallback')],
@@ -277,7 +290,10 @@ export function Plugins() {
                             type="button"
                             size="sm"
                             variant={tab === id ? 'default' : 'outline'}
-                            onClick={() => setTab(id)}
+                            onClick={() => {
+                                setTab(id);
+                                setVisibleCount(MARKET_PAGE_SIZE);
+                            }}
                             className="h-8 rounded-xl text-xs"
                         >
                             {label}
@@ -288,7 +304,7 @@ export function Plugins() {
 
             {/* Plugin Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {filtered.map((item) => {
+                {visibleItems.map((item) => {
                     const busy = installingPkg === item.package;
                     const desktopOnly = item.cloud_support === 'desktop_only';
                     return (
@@ -312,8 +328,27 @@ export function Plugins() {
                                                 {item.loaded_version && (
                                                     <span className="text-[11px] font-mono text-muted-foreground">v{item.loaded_version}</span>
                                                 )}
+                                                {(item.stars ?? 0) > 0 && (
+                                                    <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                                                        <Star className="size-3 fill-current" />
+                                                        {item.stars}
+                                                    </span>
+                                                )}
                                             </div>
-                                            <p className="truncate text-[11px] font-mono text-muted-foreground">{item.package}</p>
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <p className="truncate text-[11px] font-mono text-muted-foreground">{item.package}</p>
+                                                {item.url && item.url.startsWith('https://') && (
+                                                    <a
+                                                        href={item.url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="shrink-0 text-muted-foreground/70 hover:text-foreground"
+                                                        title={item.repo || item.url}
+                                                    >
+                                                        <ExternalLink className="size-3" />
+                                                    </a>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                     {renderSupportBadge(item.cloud_support)}
@@ -439,6 +474,22 @@ export function Plugins() {
                     );
                 })}
             </div>
+            {remainingCount > 0 && (
+                <div className="flex flex-col items-center gap-1.5 pt-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setVisibleCount((c) => c + MARKET_PAGE_SIZE)}
+                        className="rounded-xl px-5 text-xs"
+                    >
+                        {t('loadMore', { remaining: remainingCount })}
+                    </Button>
+                    <span className="text-[11px] text-muted-foreground">
+                        {t('showingCount', { shown: visibleItems.length, total: filtered.length })}
+                    </span>
+                </div>
+            )}
         </div>
     );
 }

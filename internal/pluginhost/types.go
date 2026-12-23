@@ -22,6 +22,10 @@ type MarketListing struct {
 	Kind         string            `json:"kind,omitempty"`
 	Summary      map[string]string `json:"summary,omitempty"`
 	CloudSupport string            `json:"cloud_support"`
+	Repo         string            `json:"repo,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	Stars        int               `json:"stars,omitempty"`
+	CatalogTier  string            `json:"catalog_tier,omitempty"` // "official" | "discover"
 }
 
 // AuthPrompt describes an additional form input requested by a plugin auth method.

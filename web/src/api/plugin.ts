@@ -61,6 +61,10 @@ export type PluginMarketItem = {
     kind?: string;
     summary?: Record<string, string>;
     cloud_support: PluginCloudSupport;
+    repo?: string;
+    url?: string;
+    stars?: number;
+    catalog_tier?: 'official' | 'discover' | string;
     installed: boolean;
     installed_id?: number;
     enabled: boolean;
