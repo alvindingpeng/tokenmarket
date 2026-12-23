@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
@@ -86,11 +87,114 @@ func listPluginMarket(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	catalogTotal := len(items)
+	installedCount := 0
+	for _, it := range items {
+		if it.Installed {
+			installedCount++
+		}
+	}
+
+	tab := strings.TrimSpace(c.Query("tab"))
+	kw := strings.ToLower(strings.TrimSpace(c.Query("q")))
+	filtered := items
+	if (tab != "" && tab != "all") || kw != "" {
+		filtered = make([]op.PluginMarketView, 0, len(items))
+		for _, it := range items {
+			switch tab {
+			case "official":
+				if it.CatalogTier != "official" {
+					continue
+				}
+			case "installed":
+				if !it.Installed {
+					continue
+				}
+			case "native":
+				if it.CloudSupport != "native" {
+					continue
+				}
+			case "paste_callback":
+				if it.CloudSupport != "paste_callback" {
+					continue
+				}
+			}
+			if kw != "" && !pluginMarketMatchesQuery(it, kw) {
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+	}
+
+	total := len(filtered)
+	page, _ := strconv.Atoi(strings.TrimSpace(c.Query("page")))
+	pageSize, _ := strconv.Atoi(strings.TrimSpace(c.Query("page_size")))
+	if page > 0 {
+		if pageSize <= 0 {
+			pageSize = 24
+		}
+		if pageSize > 100 {
+			pageSize = 100
+		}
+		totalPages := (total + pageSize - 1) / pageSize
+		if totalPages < 1 {
+			totalPages = 1
+		}
+		if page > totalPages {
+			page = totalPages
+		}
+		start := (page - 1) * pageSize
+		end := start + pageSize
+		if start > total {
+			start = total
+		}
+		if end > total {
+			end = total
+		}
+		resp.Success(c, gin.H{
+			"runtime":         op.PluginRuntimeStatus(),
+			"source":          source,
+			"items":           filtered[start:end],
+			"total":           total,
+			"catalog_total":   catalogTotal,
+			"installed_count": installedCount,
+			"page":            page,
+			"page_size":       pageSize,
+			"total_pages":     totalPages,
+		})
+		return
+	}
+
 	resp.Success(c, gin.H{
-		"runtime": op.PluginRuntimeStatus(),
-		"source":  source,
-		"items":   items,
+		"runtime":         op.PluginRuntimeStatus(),
+		"source":          source,
+		"items":           filtered,
+		"total":           total,
+		"catalog_total":   catalogTotal,
+		"installed_count": installedCount,
+		"page":            1,
+		"page_size":       total,
+		"total_pages":     1,
 	})
+}
+
+func pluginMarketMatchesQuery(item op.PluginMarketView, kw string) bool {
+	if strings.Contains(strings.ToLower(item.Name), kw) ||
+		strings.Contains(strings.ToLower(item.Package), kw) ||
+		strings.Contains(strings.ToLower(item.Repo), kw) {
+		return true
+	}
+	for _, p := range item.Providers {
+		if strings.Contains(strings.ToLower(p), kw) {
+			return true
+		}
+	}
+	if strings.Contains(strings.ToLower(item.Summary["zh"]), kw) ||
+		strings.Contains(strings.ToLower(item.Summary["en"]), kw) {
+		return true
+	}
+	return false
 }
 
 func listInstalledPlugins(c *gin.Context) {

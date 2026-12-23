@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 
 export type PluginCloudSupport = 'native' | 'paste_callback' | 'desktop_only';
@@ -92,6 +92,19 @@ export type PluginMarketResponse = {
     runtime: PluginRuntimeStatus;
     source: string;
     items: PluginMarketItem[];
+    total?: number;
+    catalog_total?: number;
+    installed_count?: number;
+    page?: number;
+    page_size?: number;
+    total_pages?: number;
+};
+
+export type PluginMarketQuery = {
+    page?: number;
+    pageSize?: number;
+    tab?: string;
+    q?: string;
 };
 
 export type InstalledPluginsResponse = {
@@ -129,10 +142,22 @@ export type PluginEnsureChannelResponse = {
     channels: PluginChannelBrief[];
 };
 
-export function usePluginMarket(enabled = true) {
+export function usePluginMarket(params: PluginMarketQuery = {}, enabled = true) {
+    const page = params.page ?? 1;
+    const pageSize = params.pageSize ?? 24;
+    const tab = params.tab ?? 'all';
+    const q = (params.q ?? '').trim();
     return useQuery({
-        queryKey: ['plugins', 'market'],
-        queryFn: ({ signal }) => apiRequest<PluginMarketResponse>('/api/v1/plugins/market', { signal }),
+        queryKey: ['plugins', 'market', page, pageSize, tab, q],
+        queryFn: ({ signal }) => {
+            const qs = new URLSearchParams();
+            qs.set('page', String(page));
+            qs.set('page_size', String(pageSize));
+            if (tab && tab !== 'all') qs.set('tab', tab);
+            if (q) qs.set('q', q);
+            return apiRequest<PluginMarketResponse>(`/api/v1/plugins/market?${qs.toString()}`, { signal });
+        },
+        placeholderData: keepPreviousData,
         enabled,
         staleTime: 60_000,
     });
@@ -214,11 +239,11 @@ export function useRefreshPluginMarket() {
     const qc = useQueryClient();
     return useMutation({
         mutationFn: () =>
-            apiRequest<PluginMarketResponse>('/api/v1/plugins/market?refresh=1', {
+            apiRequest<PluginMarketResponse>('/api/v1/plugins/market?refresh=1&page=1&page_size=1', {
                 timeoutMs: 60_000,
             }),
-        onSuccess: (data) => {
-            qc.setQueryData(['plugins', 'market'], data);
+        onSuccess: () => {
+            void qc.invalidateQueries({ queryKey: ['plugins', 'market'] });
         },
     });
 }

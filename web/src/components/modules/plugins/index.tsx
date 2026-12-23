@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { toast } from 'sonner';
 import {
     Blocks,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Download,
     ExternalLink,
     HardDrive,
@@ -45,7 +47,21 @@ import {
 
 type FilterTab = 'all' | 'official' | 'installed' | 'native' | 'paste_callback';
 
-const MARKET_PAGE_SIZE = 48;
+const PAGE_SIZE_OPTIONS = [24, 48, 96] as const;
+
+function buildPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
+    if (total <= 7) {
+        return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    const pages: (number | 'ellipsis')[] = [1];
+    const left = Math.max(2, current - 1);
+    const right = Math.min(total - 1, current + 1);
+    if (left > 2) pages.push('ellipsis');
+    for (let p = left; p <= right; p++) pages.push(p);
+    if (right < total - 1) pages.push('ellipsis');
+    pages.push(total);
+    return pages;
+}
 
 function ManualInstallDialogBody({
     installing,
@@ -103,7 +119,23 @@ export function Plugins() {
     const locale = useSettingStore((s) => s.locale);
     const setCurrentPage = useAppStore((s) => s.setCurrentPage);
 
-    const marketQuery = usePluginMarket();
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [tab, setTab] = useState<FilterTab>('all');
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState<number>(24);
+    const [installingPkg, setInstallingPkg] = useState<string | null>(null);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            setDebouncedSearch(search.trim());
+            setPage(1);
+        }, 200);
+        return () => window.clearTimeout(timer);
+    }, [search]);
+
+    const marketQuery = usePluginMarket({ page, pageSize, tab, q: debouncedSearch });
     const installedQuery = useInstalledPlugins();
     const refreshMarket = useRefreshPluginMarket();
     const installPlugin = useInstallPlugin();
@@ -115,42 +147,22 @@ export function Plugins() {
         [installedQuery.data],
     );
 
-    const [search, setSearch] = useState('');
-    const [tab, setTab] = useState<FilterTab>('all');
-    const [visibleCount, setVisibleCount] = useState(MARKET_PAGE_SIZE);
-    const [installingPkg, setInstallingPkg] = useState<string | null>(null);
-
     const runtime = marketQuery.data?.runtime;
-    const rawItems = useMemo(
+    const pageItems = useMemo(
         () => (marketQuery.data?.items ?? []).filter((item) => item.cloud_support !== 'desktop_only' || item.installed),
         [marketQuery.data],
     );
+    const filteredTotal = marketQuery.data?.total ?? pageItems.length;
+    const catalogTotal = marketQuery.data?.catalog_total ?? filteredTotal;
+    const installedCount = marketQuery.data?.installed_count ?? installedQuery.data?.items?.length ?? 0;
+    const totalPages = Math.max(1, marketQuery.data?.total_pages ?? Math.ceil(filteredTotal / pageSize));
+    const currentPage = Math.min(page, totalPages);
 
-    const filtered = useMemo(() => {
-        const kw = search.trim().toLowerCase();
-        return rawItems.filter((item) => {
-            if (tab === 'official' && item.catalog_tier !== 'official') return false;
-            if (tab === 'installed' && !item.installed) return false;
-            if (tab === 'native' && item.cloud_support !== 'native') return false;
-            if (tab === 'paste_callback' && item.cloud_support !== 'paste_callback') return false;
-            if (!kw) return true;
-            const summaryZh = item.summary?.zh ?? '';
-            const summaryEn = item.summary?.en ?? '';
-            return (
-                item.name.toLowerCase().includes(kw) ||
-                item.package.toLowerCase().includes(kw) ||
-                (item.repo ?? '').toLowerCase().includes(kw) ||
-                (item.providers ?? []).some((p) => p.toLowerCase().includes(kw)) ||
-                summaryZh.toLowerCase().includes(kw) ||
-                summaryEn.toLowerCase().includes(kw)
-            );
-        });
-    }, [rawItems, search, tab]);
-
-    const visibleItems = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
-    const remainingCount = Math.max(0, filtered.length - visibleItems.length);
-
-    const installedCount = useMemo(() => rawItems.filter((x) => x.installed).length, [rawItems]);
+    const goToPage = (next: number) => {
+        const clamped = Math.max(1, Math.min(totalPages, next));
+        setPage(clamped);
+        scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     const summaryFor = (item: PluginMarketItem) => {
         if (locale === 'zh_hans' || locale === 'zh_hant') {
@@ -201,7 +213,7 @@ export function Plugins() {
     }
 
     return (
-        <div className="flex flex-col gap-4 h-full min-h-0 overflow-y-auto pb-8 px-1">
+        <div ref={scrollRef} className="flex flex-col gap-4 h-full min-h-0 overflow-y-auto pb-8 px-1">
             {/* Header & Runtime Banner */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
@@ -224,7 +236,7 @@ export function Plugins() {
                         </Badge>
                     )}
                     <Badge variant="secondary" className="text-xs">
-                        {t('installedSummary', { count: installedCount, total: rawItems.length })}
+                        {t('installedSummary', { count: installedCount, total: catalogTotal })}
                     </Badge>
                 </div>
 
@@ -269,10 +281,7 @@ export function Plugins() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                         value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
-                            setVisibleCount(MARKET_PAGE_SIZE);
-                        }}
+                        onChange={(e) => setSearch(e.target.value)}
                         placeholder={t('searchPlaceholder')}
                         className="pl-9 rounded-xl"
                     />
@@ -292,7 +301,7 @@ export function Plugins() {
                             variant={tab === id ? 'default' : 'outline'}
                             onClick={() => {
                                 setTab(id);
-                                setVisibleCount(MARKET_PAGE_SIZE);
+                                setPage(1);
                             }}
                             className="h-8 rounded-xl text-xs"
                         >
@@ -303,8 +312,8 @@ export function Plugins() {
             </div>
 
             {/* Plugin Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {visibleItems.map((item) => {
+            <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 transition-opacity ${marketQuery.isFetching ? 'opacity-70' : ''}`}>
+                {pageItems.map((item) => {
                     const busy = installingPkg === item.package;
                     const desktopOnly = item.cloud_support === 'desktop_only';
                     return (
@@ -474,20 +483,74 @@ export function Plugins() {
                     );
                 })}
             </div>
-            {remainingCount > 0 && (
-                <div className="flex flex-col items-center gap-1.5 pt-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setVisibleCount((c) => c + MARKET_PAGE_SIZE)}
-                        className="rounded-xl px-5 text-xs"
-                    >
-                        {t('loadMore', { remaining: remainingCount })}
-                    </Button>
-                    <span className="text-[11px] text-muted-foreground">
-                        {t('showingCount', { shown: visibleItems.length, total: filtered.length })}
-                    </span>
+            {filteredTotal > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-2.5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <span>{t('pageInfo', { total: filteredTotal, page: currentPage, totalPages })}</span>
+                        <div className="flex items-center gap-1">
+                            {PAGE_SIZE_OPTIONS.map((size) => (
+                                <Button
+                                    key={size}
+                                    type="button"
+                                    size="sm"
+                                    variant={pageSize === size ? 'secondary' : 'ghost'}
+                                    onClick={() => {
+                                        setPageSize(size);
+                                        setPage(1);
+                                        scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                    className="h-7 rounded-lg px-2 text-xs"
+                                >
+                                    {t('perPage', { size })}
+                                </Button>
+                            ))}
+                        </div>
+                    </div>
+                    {totalPages > 1 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage <= 1 || marketQuery.isFetching}
+                                onClick={() => goToPage(currentPage - 1)}
+                                className="h-8 rounded-xl px-2.5 text-xs gap-1"
+                            >
+                                <ChevronLeft className="size-3.5" />
+                                {t('prevPage')}
+                            </Button>
+                            {buildPageNumbers(currentPage, totalPages).map((entry, idx) =>
+                                entry === 'ellipsis' ? (
+                                    <span key={`e-${idx}`} className="px-1.5 text-xs text-muted-foreground">
+                                        …
+                                    </span>
+                                ) : (
+                                    <Button
+                                        key={entry}
+                                        type="button"
+                                        size="sm"
+                                        variant={entry === currentPage ? 'default' : 'outline'}
+                                        disabled={marketQuery.isFetching}
+                                        onClick={() => goToPage(entry)}
+                                        className="h-8 min-w-8 rounded-xl px-2 text-xs"
+                                    >
+                                        {entry}
+                                    </Button>
+                                ),
+                            )}
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage >= totalPages || marketQuery.isFetching}
+                                onClick={() => goToPage(currentPage + 1)}
+                                className="h-8 rounded-xl px-2.5 text-xs gap-1"
+                            >
+                                {t('nextPage')}
+                                <ChevronRight className="size-3.5" />
+                            </Button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>
