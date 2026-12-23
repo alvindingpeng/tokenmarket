@@ -347,6 +347,8 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 						if class == ErrorClassQuota {
 							hint := parseUpstreamRateHeaders(resp.Header, time.Now())
 							op.RecordChannelKeyErrorUntil(channelKey.ID, string(class), hint.ResetAt)
+						} else if isModelScopedAuthError(failure) && !op.ShouldEscalateKeyModelAuthError(channel.ID, channelKey.ID, grant.ChannelModel.ID) {
+							op.RecordChannelModelError(grant.ChannelModel.ID, string(class))
 						} else {
 							op.RecordChannelKeyError(channelKey.ID, string(class))
 						}

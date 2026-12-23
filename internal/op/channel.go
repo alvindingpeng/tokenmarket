@@ -2101,18 +2101,20 @@ func RecordChannelKeyErrorUntil(channelKeyID int, errorType string, until *time.
 	duration := time.Minute * time.Duration(breakerKeyMinutes())
 	hardDuration := time.Minute * time.Duration(breakerKeyHardMinutes())
 	maxMinutes := breakerMaxMinutes()
-	// trips 是自上次成功以来的第几次熔断, 决定本次停多久。
-	trips := key.BreakerTrips + 1
+	// trips 只在真正触发熔断时才递增: 此前在每次普通报错时都 +1, 导致 threshold=5 时首次熔断就
+	// 以 trips=5 直接顶到 60 分钟上限, 阶梯退避完全失效。
+	trips := key.BreakerTrips
 
 	updates := map[string]interface{}{
 		"error_count":   errorCount,
 		"last_error_at": &now,
-		"breaker_trips": trips,
 	}
 
 	// 凭据失效与额度耗尽在可见的将来都不会自愈: 跳过计数阈值按硬熔断时长立即熔断,
 	// 避免后续请求继续拿废 Key 反复打上游; 其余错误走计数阈值。
 	if errorType == "auth" || errorType == "quota" {
+		trips = key.BreakerTrips + 1
+		updates["breaker_trips"] = trips
 		coolDur := escalatedBreakerDuration(hardDuration, trips, maxMinutes)
 		if until != nil && until.After(now) {
 			d := until.Sub(now)
@@ -2148,6 +2150,8 @@ func RecordChannelKeyErrorUntil(channelKeyID int, errorType string, until *time.
 
 	// 达到阈值时启动熔断; 阈值为 0 表示关闭计数熔断, 只保留鉴权/额度的立即熔断。
 	if threshold > 0 && errorCount >= threshold {
+		trips = key.BreakerTrips + 1
+		updates["breaker_trips"] = trips
 		disabledUntil := now.Add(escalatedBreakerDuration(duration, trips, maxMinutes))
 		updates["disabled_until"] = &disabledUntil
 		updates["error_count"] = 0 // 重置计数器; breaker_trips 保留, 它才是"停多久"的依据
@@ -2184,6 +2188,7 @@ func RecordChannelKeyErrorUntil(channelKeyID int, errorType string, until *time.
 // 一旦再次崩溃, 熔断时长按 trips 指数翻到 60 分钟上限, 而且没有探活帮它提前恢复,
 // 只能等人来手动解锁。而"成功一次"就是这个成员已经恢复的直接证据, 更没理由留着探测计数。
 func ResetChannelKeyErrors(channelKeyID int, startedAt ...time.Time) {
+	clearKeyModelFailureScopeKey(channelKeyID)
 	channelBreakerWriteMu.Lock()
 	defer channelBreakerWriteMu.Unlock()
 	query := db.GetDB().Model(&model.ChannelKey{}).Where("id = ?", channelKeyID)
@@ -2330,17 +2335,19 @@ func RecordChannelModelError(channelModelID int, errorType string) {
 	threshold := breakerModelThreshold()
 	duration := time.Minute * time.Duration(breakerModelMinutes())
 	maxMinutes := breakerMaxMinutes()
-	trips := channelModel.BreakerTrips + 1
+	// trips 只在真正触发熔断时递增, 避免普通报错提前推高退避档位。
+	trips := channelModel.BreakerTrips
 
 	updates := map[string]interface{}{
 		"error_count":   errorCount,
 		"last_error_at": &now,
-		"breaker_trips": trips,
 	}
 
 	// 达到阈值时启动熔断; 阈值为 0 表示关闭该级的计数熔断。
 	var breakerAt *time.Time
 	if threshold > 0 && errorCount >= threshold {
+		trips = channelModel.BreakerTrips + 1
+		updates["breaker_trips"] = trips
 		disabledUntil := now.Add(escalatedBreakerDuration(duration, trips, maxMinutes))
 		updates["disabled_until"] = &disabledUntil
 		updates["error_count"] = 0 // 重置计数器; breaker_trips 保留, 它才是"停多久"的依据
@@ -2360,6 +2367,8 @@ func RecordChannelModelError(channelModelID int, errorType string) {
 	})
 	// 与 Key 级熔断同理: 熔断落地后再告警, 并给出渠道名与模型名。
 	if breakerAt != nil {
+		// 检查是否已演变为该渠道多模型普遍性故障(>=2个且>=70%活跃模型熔断), 仅普遍故障才升级为渠道级短暂停。
+		maybeEscalateChannelOutageLocked(channelModel.ChannelID, now)
 		raiseModelBreakerAlert(channelModel, errorType, *breakerAt, threshold, trips)
 		// 检查是否达到降级阈值
 		if degradeThreshold := breakerDegradeThreshold(); degradeThreshold > 0 && trips >= degradeThreshold {
@@ -2372,6 +2381,7 @@ func RecordChannelModelError(channelModelID int, errorType string) {
 // probe_count / probe_at 一并清零, 理由与 ResetChannelKeyErrors 相同: 探测准入是
 // probe_count < BreakerProbeLimit, 只有探测成功才回零, 留着它等于永久放弃对这个模型的自动探活。
 func ResetChannelModelErrors(channelModelID int) {
+	clearKeyModelFailureScopeModel(channelModelID)
 	channelBreakerWriteMu.Lock()
 	defer channelBreakerWriteMu.Unlock()
 	result := db.GetDB().Model(&model.ChannelModel{}).Where("id = ?", channelModelID).Updates(map[string]interface{}{

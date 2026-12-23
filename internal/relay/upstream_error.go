@@ -314,6 +314,30 @@ func attemptStatusOfClass(class ErrorClass) string {
 	return "failed"
 }
 
+// isModelScopedAuthError 判断鉴权错误是否属于“可能是单模型无权限”的 HTTP 403（而非 Key 整体失效的 401 / invalid_api_key）。
+// 许多中转站或官方上游对单个未开通权限的模型返回 403 Forbidden / permission_denied，同 Key 下其它模型仍正常；
+// 只有多个模型普遍报 403 或出现明确 Key 失效语义时才应熔断整个 Key。
+func isModelScopedAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	status, text := upstreamErrorInfo(err)
+	if status != http.StatusForbidden {
+		return false
+	}
+	lower := strings.ToLower(text)
+	for _, token := range []string{
+		"invalid_api_key", "invalid_x_api_key", "incorrect api key",
+		"invalid api key", "api key not valid", "account_deactivated",
+		"unauthenticated", "invalid_authentication_error",
+	} {
+		if strings.Contains(lower, token) {
+			return false
+		}
+	}
+	return true
+}
+
 // isTimeoutError 人工定时之外的超时判定: 等待首帧/完整响应的包装错误带 timeout 字样,
 // 也可能是 context.DeadlineExceeded 本身。
 func isTimeoutError(err error) bool {

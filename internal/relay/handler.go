@@ -1107,7 +1107,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					continue
 				}
 				rateHint := parseUpstreamRateHeaders(extractErrorHeaders(err), time.Now())
-				if dispatched && keyScoped && (class == ErrorClassAuth || class == ErrorClassQuota || class == ErrorClassRate) {
+				modelScopedAuth := class == ErrorClassAuth && isModelScopedAuthError(err) && !op.ShouldEscalateKeyModelAuthError(channel.ID, channelKey.ID, channelModel.ID)
+				if dispatched && keyScoped && !modelScopedAuth && (class == ErrorClassAuth || class == ErrorClassQuota || class == ErrorClassRate) {
 					switch class {
 					case ErrorClassRate:
 						if rateHint.RetryAfter > 0 {
@@ -1204,9 +1205,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					// 出口同样记一次失败: 出口成绩是"这条线路本身行不行", 与成员成绩互不替代。
 					recordEgressSample(egress.ID, group.RelayConfig.MetricWindowSize, time.Since(roundStartedAt).Milliseconds(), false)
 					// 记录 Key / 渠道模型错误用于故障熔断
-					// 余额不足立即熔断整个渠道; 凭据失效仍只影响该 Key, 临时故障隔离到渠道模型。
+					// 余额不足立即熔断整个渠道; 单模型 403 隔离到模型级并降分, 仅 Key 失效或多模型普遍 403 才熔断 Key;
+					// 临时故障隔离到渠道模型(多模型普遍熔断时由 op 侧升级为渠道短暂停)。
 					if channelQuotaExhausted {
 						op.RecordChannelQuotaError(channel.ID)
+					} else if modelScopedAuth {
+						op.RecordChannelModelError(channelModel.ID, string(class))
 					} else if !keyScoped && class == ErrorClassAuth {
 						op.RecordChannelKeyError(channelKey.ID, string(class))
 					} else if class == ErrorClassOverload || class == ErrorClassTransient || class == ErrorClassUnknown {
@@ -1569,7 +1573,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 									op.RecordChannelQuotaError(channel.ID)
 								}
 							} else if class == ErrorClassAuth {
-								op.RecordChannelKeyError(channelKey.ID, string(class))
+								if isModelScopedAuthError(err) && !op.ShouldEscalateKeyModelAuthError(channel.ID, channelKey.ID, channelModel.ID) {
+									op.RecordChannelModelError(channelModel.ID, string(class))
+								} else {
+									op.RecordChannelKeyError(channelKey.ID, string(class))
+								}
 							} else if class == ErrorClassOverload || class == ErrorClassTransient || class == ErrorClassUnknown {
 								op.RecordChannelModelError(channelModel.ID, string(class))
 							}

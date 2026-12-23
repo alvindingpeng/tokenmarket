@@ -118,21 +118,20 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 		if !channel.ObservationStart.Before(now) {
 			start = now.AddDate(0, 0, -observationDays())
 		}
-		var daily []model.StatsChannelDaily
-		if err := dbConn.Where("channel_id = ? AND date >= ?", channel.ID, start.Format("20060102")).
-			Find(&daily).Error; err != nil {
+		sinceDate := start.Format("20060102")
+		success, failed, outlierExcluded, err := observationWindowStats(dbConn, channel.ID, sinceDate, floor, failMinSamples)
+		if err != nil {
 			log.Warnf("trust eval: load daily stats for channel %d failed: %v", channel.ID, err)
 			continue
-		}
-		var success, failed int64
-		for _, row := range daily {
-			success += row.RequestSuccess
-			failed += row.RequestFailed
 		}
 		total := success + failed
 		successRate := 0.0
 		if total > 0 {
 			successRate = float64(success) / float64(total)
+		}
+		outlierNote := ""
+		if outlierExcluded {
+			outlierNote = " outlier_model_excluded=true"
 		}
 
 		expired := channel.ObservationUntil == nil || !now.Before(*channel.ObservationUntil)
@@ -155,7 +154,7 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 			}
 			channelCacheUpdateObservation(channel.ID, model.ChannelTrustTrusted, nil, nil)
 			auditTrust(ctx, channel.ID, "channel.trust_promote",
-				fmt.Sprintf("samples=%d success_rate=%.4f floor=%.4f", total, successRate, floor))
+				fmt.Sprintf("samples=%d success_rate=%.4f floor=%.4f%s", total, successRate, floor, outlierNote))
 		case lowVolumeGrace:
 			until := now.AddDate(0, 0, observationDays())
 			if err := dbConn.Model(&model.Channel{}).Where("id = ?", channel.ID).
@@ -165,7 +164,7 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 			}
 			channelCacheUpdateObservation(channel.ID, channel.TrustLevel, nil, &until)
 			auditTrust(ctx, channel.ID, "channel.trust_extend",
-				fmt.Sprintf("samples=%d min_samples=%d success_rate=%.4f (extended for low volume)", total, minSamples, successRate))
+				fmt.Sprintf("samples=%d min_samples=%d success_rate=%.4f (extended for low volume)%s", total, minSamples, successRate, outlierNote))
 		case channel.TrustLevel == model.ChannelTrustProbation:
 			// 已经是延长观察仍明确不达标 → 收回发布资格。
 			if err := dbConn.Model(&model.Channel{}).Where("id = ?", channel.ID).
@@ -194,6 +193,80 @@ func ChannelTrustEvaluate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// observationWindowStats 计算渠道在观察期窗口内的有效成功/失败次数。
+// 若该渠道在窗口内有 >=2 个活跃模型存在分模型日统计，且整体未达标仅由单一离群失败模型导致
+// （剔除失败最多的单个模型后，其余模型合计样本 >= failMinSamples 且成功率 >= floor），
+// 则按其余健康模型聚合评估渠道信任级别，避免单个异常模型连坐整个渠道被降级打折。
+func observationWindowStats(dbConn *gorm.DB, channelID int, sinceDate string, floor float64, failMinSamples int64) (int64, int64, bool, error) {
+	var daily []model.StatsChannelDaily
+	if err := dbConn.Where("channel_id = ? AND date >= ?", channelID, sinceDate).
+		Find(&daily).Error; err != nil {
+		return 0, 0, false, err
+	}
+	var chSuccess, chFailed int64
+	for _, row := range daily {
+		chSuccess += row.RequestSuccess
+		chFailed += row.RequestFailed
+	}
+	if chFailed == 0 {
+		return chSuccess, chFailed, false, nil
+	}
+
+	var modelIDs []int
+	if err := dbConn.Model(&model.ChannelModel{}).Where("channel_id = ?", channelID).Pluck("id", &modelIDs).Error; err != nil || len(modelIDs) < 2 {
+		return chSuccess, chFailed, false, nil
+	}
+	var modelDaily []model.StatsChannelModelDaily
+	if err := dbConn.Where("channel_model_id IN ? AND date >= ?", modelIDs, sinceDate).
+		Find(&modelDaily).Error; err != nil || len(modelDaily) == 0 {
+		return chSuccess, chFailed, false, nil
+	}
+
+	type modelAgg struct {
+		success int64
+		failed  int64
+	}
+	byModel := make(map[int]modelAgg)
+	var sumSuccess, sumFailed int64
+	for _, row := range modelDaily {
+		if row.RequestSuccess == 0 && row.RequestFailed == 0 {
+			continue
+		}
+		agg := byModel[row.ChannelModelID]
+		agg.success += row.RequestSuccess
+		agg.failed += row.RequestFailed
+		byModel[row.ChannelModelID] = agg
+		sumSuccess += row.RequestSuccess
+		sumFailed += row.RequestFailed
+	}
+	if len(byModel) < 2 || sumFailed == 0 {
+		return chSuccess, chFailed, false, nil
+	}
+
+	// 找到失败次数最多的单个模型（若失败次数相同取成功率更低者）。
+	worstID := 0
+	var worst modelAgg
+	for id, agg := range byModel {
+		if agg.failed <= 0 {
+			continue
+		}
+		if worstID == 0 || agg.failed > worst.failed || (agg.failed == worst.failed && agg.success < worst.success) {
+			worstID = id
+			worst = agg
+		}
+	}
+	if worstID == 0 {
+		return chSuccess, chFailed, false, nil
+	}
+	otherSuccess := sumSuccess - worst.success
+	otherFailed := sumFailed - worst.failed
+	otherTotal := otherSuccess + otherFailed
+	if otherTotal >= failMinSamples && float64(otherSuccess)/float64(otherTotal) >= floor {
+		return otherSuccess, otherFailed, true, nil
+	}
+	return chSuccess, chFailed, false, nil
 }
 
 // ChannelTrustOverride 允许管理员手动调整渠道信任级别：直接转正(trusted)或重置观察期(observing)。

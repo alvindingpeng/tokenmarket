@@ -80,4 +80,5 @@ func resetProcessCaches() {
 
 	FxRateCacheReset()
 	fxLastSource.Store(fxRateSourceName)
+	resetKeyModelFailureTracker()
 }

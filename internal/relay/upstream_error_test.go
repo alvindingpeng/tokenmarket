@@ -128,3 +128,15 @@ func TestRelayResponseErrorPassthrough(t *testing.T) {
 		t.Fatalf("透传错误体应解析保留原始结构, got %#v", parsed)
 	}
 }
+
+func TestIsModelScopedAuthError(t *testing.T) {
+	if !isModelScopedAuthError(&llm.ResponseError{StatusCode: 403, Detail: llm.ErrorDetail{Type: "permission_error", Message: "You do not have access to this model"}}) {
+		t.Fatal("403 permission_error should be model-scoped")
+	}
+	if isModelScopedAuthError(&llm.ResponseError{StatusCode: 403, Detail: llm.ErrorDetail{Code: "invalid_api_key", Message: "Invalid API key"}}) {
+		t.Fatal("403 with invalid_api_key must stay key-wide")
+	}
+	if isModelScopedAuthError(&llm.ResponseError{StatusCode: 401, Detail: llm.ErrorDetail{Message: "Unauthorized"}}) {
+		t.Fatal("401 unauthorized must stay key-wide")
+	}
+}

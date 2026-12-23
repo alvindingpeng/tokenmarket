@@ -191,6 +191,71 @@ func TestChannelTrustEvaluateSkipsDisabledChannel(t *testing.T) {
 	}
 }
 
+// TestChannelTrustEvaluateIgnoresSingleModelOutlier 验证单个异常模型不会连坐整条健康渠道被降级。
+func TestChannelTrustEvaluateIgnoresSingleModelOutlier(t *testing.T) {
+	trustTestEnv(t)
+	// 总计 180 成功 / 30 失败 (85.7% < 98%), 但失败全部集中在 1 个异常模型, 另外 2 个模型 100% 成功。
+	channel := seedObservationChannel(t, 180, 30, 10)
+	yesterday := time.Now().AddDate(0, 0, -1).Format("20060102")
+
+	mGood1 := model.ChannelModel{ChannelID: channel.ID, Name: "gpt-4o", Listed: true}
+	mGood2 := model.ChannelModel{ChannelID: channel.ID, Name: "claude-sonnet", Listed: true}
+	mBad := model.ChannelModel{ChannelID: channel.ID, Name: "broken-preview", Listed: true}
+	for _, m := range []*model.ChannelModel{&mGood1, &mGood2, &mBad} {
+		if err := db.GetDB().Create(m).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []model.StatsChannelModelDaily{
+		{ChannelModelID: mGood1.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 100, RequestFailed: 0}},
+		{ChannelModelID: mGood2.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 80, RequestFailed: 0}},
+		{ChannelModelID: mBad.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 0, RequestFailed: 30}},
+	} {
+		if err := db.GetDB().Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := ChannelTrustEvaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got := loadTrust(t, channel.ID); got.TrustLevel != model.ChannelTrustTrusted {
+		t.Fatalf("trust_level = %q, want trusted (single broken model must not demote healthy channel)", got.TrustLevel)
+	}
+}
+
+// TestChannelTrustEvaluateDemotesWhenMultipleModelsFail 验证多模型普遍失败时仍应正常降级为 probation。
+func TestChannelTrustEvaluateDemotesWhenMultipleModelsFail(t *testing.T) {
+	trustTestEnv(t)
+	channel := seedObservationChannel(t, 100, 60, 10)
+	yesterday := time.Now().AddDate(0, 0, -1).Format("20060102")
+
+	m1 := model.ChannelModel{ChannelID: channel.ID, Name: "m1", Listed: true}
+	m2 := model.ChannelModel{ChannelID: channel.ID, Name: "m2", Listed: true}
+	m3 := model.ChannelModel{ChannelID: channel.ID, Name: "m3", Listed: true}
+	for _, m := range []*model.ChannelModel{&m1, &m2, &m3} {
+		if err := db.GetDB().Create(m).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []model.StatsChannelModelDaily{
+		{ChannelModelID: m1.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 60, RequestFailed: 0}},
+		{ChannelModelID: m2.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 20, RequestFailed: 30}},
+		{ChannelModelID: m3.ID, Date: yesterday, StatsMetrics: model.StatsMetrics{RequestSuccess: 20, RequestFailed: 30}},
+	} {
+		if err := db.GetDB().Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := ChannelTrustEvaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got := loadTrust(t, channel.ID); got.TrustLevel != model.ChannelTrustProbation {
+		t.Fatalf("trust_level = %q, want probation (multiple failing models must demote channel)", got.TrustLevel)
+	}
+}
+
 // TestChannelTrustOverridePromoteAndReset 管理员可手动转正(trusted)或重置观察期(observing)并同步缓存。
 func TestChannelTrustOverridePromoteAndReset(t *testing.T) {
 	trustTestEnv(t)
