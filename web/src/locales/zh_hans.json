@@ -1669,7 +1669,9 @@
             "toast": {
                 "enabled": "渠道已启用",
                 "disabled": "渠道已禁用"
-            }
+            },
+            "brokenKeysSummary": "凭据熔断中：{keys}",
+            "brokenModelsSummary": "{count} 个模型熔断中"
         },
         "stats": {
             "totalRequests": "总请求",
@@ -1714,7 +1716,11 @@
             "breakerAlreadyClear": "{name} 当前没有熔断",
             "breakerBadge": "熔断中 {time}",
             "breakerTitle": "连续错误 {count} 次触发熔断; 这是第 {trips} 次, 时长按次数递增, 到期自动恢复",
-            "deleteFailed": "删除渠道失败"
+            "deleteFailed": "删除渠道失败",
+            "brokenKeysDetail": "凭据熔断中：{keys}",
+            "brokenModelsDetail": "{count} 个模型处于熔断冷却",
+            "resetAllBreakers": "重置熔断",
+            "breakerResetSuccess": "熔断状态已重置"
         },
         "form": {
             "stepPreset": "开始",

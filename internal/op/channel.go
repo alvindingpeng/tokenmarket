@@ -112,6 +112,16 @@ func ChannelStatsList(scope model.Scope) []model.ChannelStats {
 			ProbeLimited: channelModel.ProbeCount >= BreakerProbeLimit,
 		})
 	}
+	now := time.Now()
+	brokenKeysByChannel := make(map[int][]string)
+	for _, ck := range channelKeyCache.GetAll() {
+		if ck.Enabled && ck.DisabledUntil != nil && ck.DisabledUntil.After(now) {
+			brokenKeysByChannel[ck.ChannelID] = append(brokenKeysByChannel[ck.ChannelID], ck.Name)
+		}
+	}
+	for cid := range brokenKeysByChannel {
+		sort.Strings(brokenKeysByChannel[cid])
+	}
 	stats := make([]model.ChannelStats, 0, channelCache.Len())
 	for _, channel := range channelCache.GetAll() {
 		// 归属过滤: 管理员看全部, 其余只看自有渠道。
@@ -142,6 +152,7 @@ func ChannelStatsList(scope model.Scope) []model.ChannelStats {
 			TrustLevel:       channel.TrustLevel,
 			ObservationStart: channel.ObservationStart,
 			ObservationUntil: channel.ObservationUntil,
+			BrokenKeyNames:   brokenKeysByChannel[channel.ID],
 			Models:           models,
 			StatsMetrics:     channel.StatsMetrics,
 		})

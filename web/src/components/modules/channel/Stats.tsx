@@ -485,6 +485,52 @@ export function ChannelStats({ channel, onEdit }: {
                     {/* 渠道级额度暂停: 与人工启停、模型级熔断并列展示, 只有暂停中才出现。
                         放在汇总之上, 是因为它解释了"为什么这条渠道的请求全在失败", 属于要先读到的结论。 */}
                     <ChannelPauseBadge channel={channel} hint />
+                    {(() => {
+                        const brokenKeys = channel.broken_key_names ?? [];
+                        const brokenModels = channel.models
+                            .filter((m) => isBroken(m.disabledUntil))
+                            .map((m) => m.model_name);
+                        if (brokenKeys.length === 0 && brokenModels.length === 0) return null;
+                        return (
+                            <div data-share-exclude className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                                <div className="space-y-0.5 min-w-0">
+                                    {brokenKeys.length > 0 && (
+                                        <p className="font-medium truncate">
+                                            {t('brokenKeysDetail', { keys: brokenKeys.join(', ') })}
+                                        </p>
+                                    )}
+                                    {brokenModels.length > 0 && (
+                                        <p className="text-[11px] opacity-90">
+                                            {t('brokenModelsDetail', { count: brokenModels.length })}
+                                        </p>
+                                    )}
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={resetBreaker.isPending}
+                                    onClick={() =>
+                                        resetBreaker.mutate(
+                                            {
+                                                id: channel.channel_id,
+                                                key_names: brokenKeys,
+                                                model_names: brokenModels,
+                                            },
+                                            {
+                                                onSuccess: () => toast.success(t('breakerResetSuccess')),
+                                                onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+                                            },
+                                        )
+                                    }
+                                    className="h-7 shrink-0 rounded-lg px-2.5 text-xs gap-1"
+                                >
+                                    <RotateCcw className="size-3" />
+                                    {t('resetAllBreakers')}
+                                </Button>
+                            </div>
+                        );
+                    })()}
                     {/* 宽屏下四项各占四分之一列高: 行数与 summary 的项数一致, 等分由 grid-rows-4 表达。 */}
                     <dl className="grid grid-cols-2 gap-2 @md/stats:grid-cols-4 @2xl/stats:flex-1 @2xl/stats:grid-cols-1 @2xl/stats:grid-rows-4">
                         {summary.map(({ icon, label, value, sub }) => (

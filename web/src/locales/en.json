@@ -1669,7 +1669,9 @@
             "toast": {
                 "enabled": "Channel enabled",
                 "disabled": "Channel disabled"
-            }
+            },
+            "brokenKeysSummary": "Keys in cooldown: {keys}",
+            "brokenModelsSummary": "{count} models in cooldown"
         },
         "stats": {
             "totalRequests": "Total Requests",
@@ -1714,7 +1716,11 @@
             "breakerAlreadyClear": "{name} is not tripped",
             "breakerBadge": "Tripped {time}",
             "breakerTitle": "Tripped after {count} consecutive errors; trip #{trips} for this model, the duration doubles with each trip",
-            "deleteFailed": "Failed to delete channel"
+            "deleteFailed": "Failed to delete channel",
+            "brokenKeysDetail": "Keys in circuit breaker: {keys}",
+            "brokenModelsDetail": "{count} models in circuit breaker",
+            "resetAllBreakers": "Reset Breaker",
+            "breakerResetSuccess": "Circuit breaker reset"
         },
         "form": {
             "stepPreset": "Start",

@@ -1669,7 +1669,9 @@
             "toast": {
                 "enabled": "供應源已啟用",
                 "disabled": "供應源已停用"
-            }
+            },
+            "brokenKeysSummary": "憑證熔斷中：{keys}",
+            "brokenModelsSummary": "{count} 個模型熔斷中"
         },
         "stats": {
             "totalRequests": "總請求",
@@ -1714,7 +1716,11 @@
             "breakerAlreadyClear": "{name} 當前沒有熔斷",
             "breakerBadge": "熔斷中 {time}",
             "breakerTitle": "連續錯誤 {count} 次觸發熔斷; 這是第 {trips} 次, 時長按次數遞增, 到期自動恢復",
-            "deleteFailed": "刪除管道失敗"
+            "deleteFailed": "刪除管道失敗",
+            "brokenKeysDetail": "憑證熔斷中：{keys}",
+            "brokenModelsDetail": "{count} 個模型處於熔斷冷卻",
+            "resetAllBreakers": "重設熔斷",
+            "breakerResetSuccess": "熔斷狀態已重設"
         },
         "form": {
             "stepPreset": "開始",

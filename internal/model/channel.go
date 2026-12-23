@@ -342,6 +342,8 @@ type ChannelStats struct {
 	TrustLevel       string              `json:"trust_level"`                 // 信任级别 trusted|observing|probation|revoked。
 	ObservationStart *time.Time          `json:"observation_start,omitempty"` // 观察期起始时间。
 	ObservationUntil *time.Time          `json:"observation_until,omitempty"` // 观察期截止时间。
+	// 凭据级熔断清单: 仅外露正在熔断冷却中的凭据名称(不含密钥), 让卡片与详情页能立刻展示并一键重置熔断。
+	BrokenKeyNames   []string            `json:"broken_key_names,omitempty"`
 	Models           []ChannelModelStats `json:"models"`                      // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。
 	StatsMetrics                         // 渠道自身的累计统计。
 }

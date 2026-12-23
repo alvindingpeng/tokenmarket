@@ -296,6 +296,7 @@ export type ChannelStats = StatsMetrics & {
     // 模型级 disabled_until（故障熔断）是三件互不相干的事：人工开关不会被它改写，
     // 单次成功也不会提前解除它——只有到期或人工恢复。
     disabled_until?: string | null;
+    broken_key_names?: string[];
     models: ChannelModelStats[];
 };
 
@@ -357,6 +358,7 @@ export type ChannelStatsFormatted = {
     observation_until: string | null;
     // 渠道级额度暂停的截止时间，未暂停为 null；与模型级 disabledUntil 同风格，界面按剩余时长展示。
     disabledUntil: string | null;
+    broken_key_names?: string[];
     models: ChannelModelStatsFormatted[];
     formatted: StatsMetricsFormatted;
 };
@@ -491,6 +493,7 @@ const channelStatsFormattedQueryOptions = queryOptions({
         observation_start: item.observation_start ?? null,
         observation_until: item.observation_until ?? null,
         disabledUntil: item.disabled_until ?? null,
+        broken_key_names: item.broken_key_names ?? [],
         models: item.models.map((channelModel) => ({
             model_id: channelModel.model_id,
             model_name: channelModel.model_name,

@@ -13,6 +13,7 @@ import { TrustBadge } from './QualityBadge';
 import { usePageActionsStore } from '@/components/common/PageActions';
 import { ChannelStats } from './Stats';
 import { ChannelPauseBadge } from './PauseBadge';
+import { isBroken } from './breaker';
 import { ChannelForm } from './Form';
 import { SHELL_HEIGHT } from './layout';
 import { useTranslations } from 'use-intl';
@@ -98,6 +99,16 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                     {/* 额度暂停只在这条渠道真的被暂停时出现; 列表卡片不放说明文字, 说明走 title 提示,
                         详情弹窗里才有整行解释。 */}
                     <ChannelPauseBadge channel={channel} />
+                    {((channel.broken_key_names?.length ?? 0) > 0 || channel.models.some((m) => isBroken(m.disabledUntil))) && (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive">
+                            {(channel.broken_key_names?.length ?? 0) > 0 && (
+                                <span>{t('brokenKeysSummary', { keys: channel.broken_key_names!.join(', ') })}</span>
+                            )}
+                            {channel.models.some((m) => isBroken(m.disabledUntil)) && (
+                                <span>{t('brokenModelsSummary', { count: channel.models.filter((m) => isBroken(m.disabledUntil)).length })}</span>
+                            )}
+                        </div>
+                    )}
 
                     {layout === 'list' ? (
                         <dl className="grid grid-cols-2 gap-2 lg:grid-cols-5">
