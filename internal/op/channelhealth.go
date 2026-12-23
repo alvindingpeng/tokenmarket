@@ -75,9 +75,9 @@ func checkOne(ctx context.Context, channel model.Channel) {
 	evaluateAlerts(ctx, channel, record, probeUnknown(record))
 }
 
-// probeUnknown 判断本次探测是否「口径不支持」而非「渠道故障」。
+// probeUnknown 判断本次探测是否「口径不支持」或「订阅凭据/额度状态异常」而非「上游服务宕机」。
 // 4xx 说明上游活着并给出了明确答复, 只是这个探测形态没被支持: 凭据可能有效, 只是 /models 未开放。
-// 这类结果既不判健康也不判宕机, 只记录事实; 缺凭据同理(渠道本就没配对凭据, 不是上游故障)。
+// 订阅/插件渠道的鉴权失效、额度用尽、未加载插件或不支持探针同样属于非宕机状态, 单独归类记录而不误报宕机。
 func probeUnknown(record model.ChannelHealthRecord) bool {
 	if record.Healthy {
 		return false
@@ -85,11 +85,58 @@ func probeUnknown(record model.ChannelHealthRecord) bool {
 	if record.StatusCode >= http.StatusBadRequest && record.StatusCode < http.StatusInternalServerError {
 		return true
 	}
-	return strings.HasPrefix(record.Error, "no enabled channel key available")
+	for _, prefix := range []string{
+		"no enabled channel key available",
+		"plugin_provider_not_loaded:",
+		"subscription_auth_error:",
+		"subscription_quota_limited:",
+		"subscription_probe_unsupported:",
+	} {
+		if strings.HasPrefix(record.Error, prefix) {
+			return true
+		}
+	}
+	return strings.Contains(record.Error, "unsupported protocol scheme")
+}
+
+// classifySubscriptionHealthError 对订阅渠道与插件渠道的探测错误做分类判断：
+// 将鉴权过期、额度/限流、探针形态不支持等非上游宕机错误归入明确前缀，由 probeUnknown 识别并避免误报 channel_down；
+// 真正的 5xx、网络超时、连接拒绝等传输层故障则原样保留，继续参与连续失败宕机告警。
+func classifySubscriptionHealthError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(msg)
+	for _, sig := range []string{
+		"401", "403", "unauthorized", "forbidden",
+		"invalid_grant", "invalid credentials", "token expired",
+		"expired", "re-login", "not logged in", "authentication",
+	} {
+		if strings.Contains(lower, sig) {
+			return fmt.Errorf("subscription_auth_error: %s", msg)
+		}
+	}
+	for _, sig := range []string{
+		"429", "rate limit", "quota", "exhausted", "insufficient", "limit exceeded",
+	} {
+		if strings.Contains(lower, sig) {
+			return fmt.Errorf("subscription_quota_limited: %s", msg)
+		}
+	}
+	for _, sig := range []string{
+		"404", "405", "unsupported protocol scheme", "not implemented", "not supported", "not loaded",
+	} {
+		if strings.Contains(lower, sig) {
+			return fmt.Errorf("subscription_probe_unsupported: %s", msg)
+		}
+	}
+	return err
 }
 
 // probeChannelModels 使用与 ProbeChannelModels 相同的 models URL 和鉴权形态。
 // 凭据只从进程内缓存读取, 健康记录与错误文本绝不包含密钥或响应体。
+// 插件渠道与订阅渠道（含 Gemini CLI）没有通用的 /v1/models + Bearer key 形态，分别走插件宿主与订阅探针分支。
 // 讯飞 MaaS 的模型列表地址从 Chat 路径推导, 且需 V2 签名(appID/apiSecret), 因此单独走签名分支。
 func probeChannelModels(ctx context.Context, channel model.Channel) (int, error) {
 	var key model.ChannelKey
@@ -99,9 +146,47 @@ func probeChannelModels(ctx context.Context, channel model.Channel) (int, error)
 			break
 		}
 	}
+
+	if channel.Dialect == model.DialectPlugin {
+		desc, ok := PluginProviderOf(channel.SubPlatform)
+		if !ok {
+			return 0, fmt.Errorf("plugin_provider_not_loaded: %s", strings.TrimSpace(channel.SubPlatform))
+		}
+		if key.Key == "" {
+			keyless := false
+			for _, m := range desc.Methods {
+				if m.Keyless {
+					keyless = true
+					break
+				}
+			}
+			if !keyless {
+				return 0, fmt.Errorf("no enabled channel key available")
+			}
+		}
+		if key.Key != "" && desc.HasUsage {
+			if _, err := probePluginKeyUsage(ctx, channel, key); err != nil {
+				return 0, classifySubscriptionHealthError(err)
+			}
+			return http.StatusOK, nil
+		}
+		if _, err := probePluginChannelModels(ctx, channel.ChannelConfig, key); err != nil {
+			return 0, classifySubscriptionHealthError(err)
+		}
+		return http.StatusOK, nil
+	}
+
 	if key.Key == "" {
 		return 0, fmt.Errorf("no enabled channel key available")
 	}
+
+	if channel.Dialect.Subscribable() || channel.Dialect == model.DialectGeminiCLI {
+		if _, err := ProbeChannelKey(channelHealthClient, channel.ChannelConfig, key, ctx); err != nil {
+			return 0, classifySubscriptionHealthError(err)
+		}
+		return http.StatusOK, nil
+	}
+
 	modelsPath := channel.OpenAIResponsePath
 	if channel.Dialect == model.DialectXunfei {
 		modelsPath = channel.OpenAIChatCompletionPath
@@ -232,9 +317,13 @@ func healthFields(channel model.Channel, record model.ChannelHealthRecord, extra
 	if record.StatusCode > 0 {
 		status = fmt.Sprintf("HTTP %d", record.StatusCode)
 	}
+	probeAddr := strings.TrimSpace(channel.BaseURL)
+	if probeAddr == "" && strings.TrimSpace(channel.SubPlatform) != "" {
+		probeAddr = fmt.Sprintf("%s:%s", channel.Dialect, strings.TrimSpace(channel.SubPlatform))
+	}
 	fields := []alert.Field{
 		{Label: "渠道", Value: channelDisplayName(channel)},
-		{Label: "探测地址", Value: channel.BaseURL},
+		{Label: "探测地址", Value: probeAddr},
 		{Label: "延迟", Value: fmt.Sprintf("%d ms", record.LatencyMs)},
 		{Label: "状态", Value: status},
 	}

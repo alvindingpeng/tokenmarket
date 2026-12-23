@@ -128,6 +128,13 @@ export async function Plugin() {
 		t.Fatalf("ProbeChannelKey = (%+v, %v)", fetched, err)
 	}
 
+	// Health check on DialectPlugin with empty BaseURL must probe via plugin host (HTTP 200), not GET "/v1/models"
+	healthCh := model.Channel{ID: ch.ID, ChannelConfig: ch.ChannelConfig}
+	healthCh.BaseURL = ""
+	if status, hErr := probeChannelModels(ctx, healthCh); hErr != nil || status != 200 {
+		t.Fatalf("probeChannelModels(plugin empty base_url) = (%d, %v), want (200, nil)", status, hErr)
+	}
+
 	// Probe balances via plugin auth.usage()
 	statuses, err := ProbeChannelBalance(ctx, nil, ch.ID, "", admin)
 	if err != nil || len(statuses) != 2 {
