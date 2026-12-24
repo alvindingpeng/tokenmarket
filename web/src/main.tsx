@@ -8,9 +8,11 @@ import { TOTPResult } from '@/components/modules/setting/TOTPResult';
 import { StepUpDialog } from '@/components/common/StepUpDialog';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
-import { LocaleProvider } from '@/provider/locale';
+import { LocaleProvider, preloadPreferredLocale } from '@/provider/locale';
 import { ThemeProvider } from '@/provider/theme';
 import './globals.css';
+
+preloadPreferredLocale();
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>

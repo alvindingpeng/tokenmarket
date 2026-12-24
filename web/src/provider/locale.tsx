@@ -28,6 +28,13 @@ function loadMessages(locale: Locale) {
     return request;
 }
 
+// preloadPreferredLocale 在 React 挂载前立即并行触发首选语言包下载，消除首屏串行等待。
+export function preloadPreferredLocale() {
+    const preference = useSettingStore.getState().locale;
+    const locale: Locale = Object.hasOwn(locales, preference) ? preference : 'zh_hans';
+    void loadMessages(locale).catch(() => undefined);
+}
+
 export function LocaleProvider({ children }: { children: ReactNode }) {
     const preference = useSettingStore((state) => state.locale);
     const locale = Object.hasOwn(locales, preference) ? preference : 'zh_hans';
