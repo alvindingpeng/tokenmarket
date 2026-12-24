@@ -797,7 +797,10 @@
             "scoreDims": "维度: 价格 {price} · 延迟 {latency} · 成功率 {success}",
             "scoreBasis": "配比: 价格 {price} / 延迟 {latency} / 成功率 {success},可靠性下限 {floor}%",
             "scoreCold": "暂无采样,延迟与成功率按中性值参与",
-            "scoreUnhealthy": "成功率低于可靠性下限,总分已按比例折减"
+            "scoreUnhealthy": "成功率低于可靠性下限,总分已按比例折减",
+            "memberSummary": "{available}/{total} 渠道可用",
+            "expandHint": "点击展开渠道清单",
+            "collapseHint": "收起渠道清单"
         },
         "detail": {
             "actions": {

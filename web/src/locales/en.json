@@ -797,7 +797,10 @@
             "scoreDims": "Dimensions: price {price} · latency {latency} · success {success}",
             "scoreBasis": "Weights: price {price} / latency {latency} / success {success}, reliability floor {floor}%",
             "scoreCold": "No samples yet; latency and success use neutral values",
-            "scoreUnhealthy": "Success rate is below the reliability floor; the total is discounted"
+            "scoreUnhealthy": "Success rate is below the reliability floor; the total is discounted",
+            "memberSummary": "{available}/{total} channels available",
+            "expandHint": "Click to expand channels",
+            "collapseHint": "Collapse channels"
         },
         "detail": {
             "actions": {

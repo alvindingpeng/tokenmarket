@@ -1,5 +1,5 @@
-import { memo, useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Trash2, X, Pencil, Filter } from 'lucide-react';
+import { lazy, memo, Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { ChevronDown, Trash2, X, Pencil, Filter, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { type Group, type GroupUpdateRequest, useDeleteGroup, useUpdateGroup } from '@/api/group';
 import { useTranslations } from 'use-intl';
@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
 import { memberKey } from './utils';
-import { GroupEditor, type GroupEditorValues } from './Editor';
+import type { GroupEditorValues } from './Editor';
 import { canaryChanged } from './canary';
 import { compareContextOverrides } from './autoRouting';
 import {
@@ -24,6 +24,8 @@ import {
     MorphingDialogTrigger,
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+
+const GroupEditor = lazy(() => import('./Editor').then((m) => ({ default: m.GroupEditor })));
 
 interface EditDialogContentProps {
     group: Group;
@@ -37,20 +39,28 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
     const t = useTranslations('group');
     return (
         <MorphingDialogDescription className="flex-1 min-h-0 overflow-hidden">
-            <GroupEditor
-                key={`edit-group-${group.id}`}
-                initial={{
-                    name: group.name,
-                    mode: group.mode,
-                    relay_config: group.relay_config,
-                    members: displayMembers,
-                }}
-                submitText={t('detail.actions.save')}
-                submittingText={t('create.submitting')}
-                isSubmitting={isSubmitting}
-                onCancel={() => setIsOpen(false)}
-                onSubmit={(v) => onSubmit(v, () => setIsOpen(false))}
-            />
+            <Suspense
+                fallback={
+                    <div className="flex h-full items-center justify-center text-muted-foreground">
+                        <Loader2 className="size-5 animate-spin" />
+                    </div>
+                }
+            >
+                <GroupEditor
+                    key={`edit-group-${group.id}`}
+                    initial={{
+                        name: group.name,
+                        mode: group.mode,
+                        relay_config: group.relay_config,
+                        members: displayMembers,
+                    }}
+                    submitText={t('detail.actions.save')}
+                    submittingText={t('create.submitting')}
+                    isSubmitting={isSubmitting}
+                    onCancel={() => setIsOpen(false)}
+                    onSubmit={(v) => onSubmit(v, () => setIsOpen(false))}
+                />
+            </Suspense>
         </MorphingDialogDescription>
     );
 }
@@ -70,6 +80,7 @@ export const GroupCard = memo(function GroupCard({
     const activateItem = useUpdateGroup(); // 与配置提交分开持有: 共用一个实例会让点选成员点亮编辑弹窗的提交态。
     const deleteGroup = useDeleteGroup();
 
+    const [expanded, setExpanded] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [members, setMembers] = useState<SelectedMember[]>([]);
     const isDragging = useRef(false);
@@ -206,24 +217,87 @@ export const GroupCard = memo(function GroupCard({
         });
     }, [group.id, group.items, group.mode, group.name, group.relay_config, onSuccess, onError, updateGroup]);
 
+    const availableCount = useMemo(
+        () => displayMembers.filter((m) => m.enabled).length,
+        [displayMembers]
+    );
+
+    const modeLabels: Record<Group['mode'], string> = {
+        manual: t('form.manual'),
+        failover: t('form.failover'),
+        price: t('form.price'),
+        latency: t('form.latency'),
+        success: t('form.success'),
+        score: t('form.score'),
+        random: t('form.random'),
+    };
+    const modeLabel = modeLabels[group.mode] ?? group.mode;
+
     return (
         <article className="workspace-card flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
-            <header className="flex items-start justify-between mb-3 relative overflow-visible rounded-xl -mx-1 px-1 -my-1 py-1">
+            <header
+                role="button"
+                tabIndex={0}
+                aria-expanded={expanded}
+                title={expanded ? t('card.collapseHint') : t('card.expandHint')}
+                onClick={() => setExpanded((v) => !v)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setExpanded((v) => !v);
+                    }
+                }}
+                className="flex cursor-pointer select-none items-start justify-between relative overflow-visible rounded-xl -mx-1 px-1 -my-1 py-1 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
                 <div className="relative flex-1 mr-2 min-w-0 group/title">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <h3 className="text-lg font-bold truncate">{group.name}</h3>
-                        </TooltipTrigger>
-                        <TooltipContent key={group.name} side="top" sideOffset={10} align="center">
-                            {group.name}
-                        </TooltipContent>
-                    </Tooltip>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        <ChevronDown
+                            className={cn(
+                                'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                                expanded && 'rotate-180'
+                            )}
+                            aria-hidden="true"
+                        />
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <h3 className="text-lg font-bold truncate">{group.name}</h3>
+                            </TooltipTrigger>
+                            <TooltipContent key={group.name} side="top" sideOffset={10} align="center">
+                                {group.name}
+                            </TooltipContent>
+                        </Tooltip>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-5.5 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                            {modeLabel}
+                        </span>
+                        {displayMembers.length === 0 ? (
+                            <span className="inline-flex items-center rounded-md border border-border/60 bg-background/60 px-1.5 py-0.5 text-[11px]">
+                                {t('card.empty')}
+                            </span>
+                        ) : (
+                            <span
+                                className={cn(
+                                    'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium',
+                                    availableCount > 0
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                        : 'border-destructive/30 bg-destructive/10 text-destructive'
+                                )}
+                            >
+                                {t('card.memberSummary', { available: availableCount, total: displayMembers.length })}
+                            </span>
+                        )}
+                    </div>
                 </div>
 
                 {/* 自动添加条件的入口放在分组卡片上, 是因为用户从上游拿到的新模型名往往还没有渠道供货,
                     在价格页里根本不存在, 只能从「这个分组在用的模型」这里点进去设。
                     按钮常驻不藏进悬浮态: 藏起来等于又把它变得难找, 而难找正是这次要修的问题。 */}
-                <div className="flex items-center gap-1 shrink-0">
+                <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                >
                     <ModelRuleEditor
                         nameEntry
                         rule={undefined}
@@ -286,7 +360,13 @@ export const GroupCard = memo(function GroupCard({
 
                 <AnimatePresence>
                     {confirmDelete && (
-                        <motion.div layoutId={`delete-btn-group-${group.id}`} className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl" transition={{ type: 'spring', stiffness: 400, damping: 30 }}>
+                        <motion.div
+                            layoutId={`delete-btn-group-${group.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl"
+                            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                        >
                             <button type="button" onClick={() => setConfirmDelete(false)} className="flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-all hover:bg-destructive-foreground/30 active:scale-95">
                                 <X className="size-4" />
                             </button>
@@ -302,22 +382,24 @@ export const GroupCard = memo(function GroupCard({
                 </AnimatePresence>
             </header>
 
-            <section className="rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative h-101">
-                <MemberList
-                    members={members}
-                    onReorder={setMembers}
-                    onRemove={handleRemoveMember}
-                    onActivate={group.mode === 'manual' ? handleActivate : undefined}
-                    activeItemId={group.runtime.current_item_id}
-                    group={group}
-                    now={now}
-                    onDragStart={handleDragStart}
-                    onDrop={submitMembers}
-                    onDragFinish={handleDragFinish}
-                    autoScrollOnAdd={false}
-                    layoutScope={`card-${group.id}`}
-                />
-            </section>
+            {expanded && (
+                <section className="mt-3 rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative h-101">
+                    <MemberList
+                        members={members}
+                        onReorder={setMembers}
+                        onRemove={handleRemoveMember}
+                        onActivate={group.mode === 'manual' ? handleActivate : undefined}
+                        activeItemId={group.runtime.current_item_id}
+                        group={group}
+                        now={now}
+                        onDragStart={handleDragStart}
+                        onDrop={submitMembers}
+                        onDragFinish={handleDragFinish}
+                        autoScrollOnAdd={false}
+                        layoutScope={`card-${group.id}`}
+                    />
+                </section>
+            )}
         </article >
     );
 });
