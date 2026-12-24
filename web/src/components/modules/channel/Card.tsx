@@ -5,22 +5,23 @@ import {
     MorphingDialogContent,
     MorphingDialogDescription,
 } from '@/components/ui/morphing-dialog';
+import { lazy, Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, DollarSign, Layers, MessageSquare, XCircle } from 'lucide-react';
+import { CheckCircle2, DollarSign, Layers, Loader2, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
 import { ReviewBadge } from './Review';
 import { TrustBadge } from './QualityBadge';
 import { usePageActionsStore } from '@/components/common/PageActions';
-import { ChannelStats } from './Stats';
 import { ChannelPauseBadge } from './PauseBadge';
 import { isBroken } from './breaker';
-import { ChannelForm } from './Form';
 import { SHELL_HEIGHT } from './layout';
 import { useTranslations } from 'use-intl';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
-import { useState } from 'react';
+
+const ChannelStats = lazy(() => import('./Stats').then((m) => ({ default: m.ChannelStats })));
+const ChannelForm = lazy(() => import('./Form').then((m) => ({ default: m.ChannelForm })));
 
 // Card 展示单个渠道的概览; 名称, 启停与统计都在同一条统计查询里, 整份配置只在点开编辑时另取。
 export function Card({ channel }: { channel: ChannelStatsFormatted }) {
@@ -163,37 +164,45 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                         这里不能再加 flex-1: flex-basis:0 在纵轴会盖过 height, 容器塌成 0 后被外层 min-h 撑成 320px,
                         表单按 464px 渲染, 底部按钮被 overflow-hidden 裁掉且无处可滚(弹窗"锁死")。 */}
                     <MorphingDialogDescription className={`relative ${SHELL_HEIGHT} min-h-0 overflow-hidden`}>
-                        <AnimatePresence initial={false}>
-                            {openInEditing ? (
-                                <motion.div
-                                    key="form"
-                                    initial={{ opacity: 0, x: 20 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: 20, pointerEvents: 'none' }}
-                                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                                    className="absolute inset-0"
-                                >
-                                    <ChannelForm
-                                        channelId={channel.channel_id}
-                                        onBack={() => setOpenInEditing(false)}
-                                    />
-                                </motion.div>
-                            ) : (
-                                <motion.div
-                                    key="stats"
-                                    initial={{ opacity: 0, x: -20 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: -20, pointerEvents: 'none' }}
-                                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                                    className="absolute inset-0 overflow-y-auto overscroll-contain"
-                                >
-                                    <ChannelStats
-                                        channel={channel}
-                                        onEdit={() => setOpenInEditing(true)}
-                                    />
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
+                        <Suspense
+                            fallback={
+                                <div className="flex h-full items-center justify-center text-muted-foreground">
+                                    <Loader2 className="size-5 animate-spin" />
+                                </div>
+                            }
+                        >
+                            <AnimatePresence initial={false}>
+                                {openInEditing ? (
+                                    <motion.div
+                                        key="form"
+                                        initial={{ opacity: 0, x: 20 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        exit={{ opacity: 0, x: 20, pointerEvents: 'none' }}
+                                        transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+                                        className="absolute inset-0"
+                                    >
+                                        <ChannelForm
+                                            channelId={channel.channel_id}
+                                            onBack={() => setOpenInEditing(false)}
+                                        />
+                                    </motion.div>
+                                ) : (
+                                    <motion.div
+                                        key="stats"
+                                        initial={{ opacity: 0, x: -20 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        exit={{ opacity: 0, x: -20, pointerEvents: 'none' }}
+                                        transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+                                        className="absolute inset-0 overflow-y-auto overscroll-contain"
+                                    >
+                                        <ChannelStats
+                                            channel={channel}
+                                            onEdit={() => setOpenInEditing(true)}
+                                        />
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                        </Suspense>
                     </MorphingDialogDescription>
                 </MorphingDialogContent>
             </MorphingDialogContainer>

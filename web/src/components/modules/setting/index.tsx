@@ -4,24 +4,25 @@ import { Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/api/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
-import { SettingAppearance } from './Appearance';
-import { SettingSystem } from './System';
-import { SettingSystemInfo } from './SystemInfo';
-import { SettingPlatform } from './Platform';
-import { SettingLLMPrice } from './LLMPrice';
-import { SettingAccount } from './Account';
-import { SettingInfo } from './Info';
-import { SettingLog } from './Log';
-import { SettingOps } from './Ops';
-import { SettingAudit } from './Audit';
-import { SettingBilling } from './Billing';
-import { SettingTierPolicies } from './TierPolicies';
-import { SettingBackup } from './Backup';
-import { SettingChannel } from './Channel';
-import { SettingPayment } from './Payment';
-import { SettingReferral } from './ReferralSetting';
-import { SettingQuotaPacks } from './QuotaPacksAdmin';
 import { sectionsFor, type SettingCardID, type SettingViewID } from './sections';
+
+const SettingAppearance = lazy(() => import('./Appearance').then((m) => ({ default: m.SettingAppearance })));
+const SettingSystem = lazy(() => import('./System').then((m) => ({ default: m.SettingSystem })));
+const SettingSystemInfo = lazy(() => import('./SystemInfo').then((m) => ({ default: m.SettingSystemInfo })));
+const SettingPlatform = lazy(() => import('./Platform').then((m) => ({ default: m.SettingPlatform })));
+const SettingLLMPrice = lazy(() => import('./LLMPrice').then((m) => ({ default: m.SettingLLMPrice })));
+const SettingAccount = lazy(() => import('./Account').then((m) => ({ default: m.SettingAccount })));
+const SettingInfo = lazy(() => import('./Info').then((m) => ({ default: m.SettingInfo })));
+const SettingLog = lazy(() => import('./Log').then((m) => ({ default: m.SettingLog })));
+const SettingOps = lazy(() => import('./Ops').then((m) => ({ default: m.SettingOps })));
+const SettingAudit = lazy(() => import('./Audit').then((m) => ({ default: m.SettingAudit })));
+const SettingBilling = lazy(() => import('./Billing').then((m) => ({ default: m.SettingBilling })));
+const SettingTierPolicies = lazy(() => import('./TierPolicies').then((m) => ({ default: m.SettingTierPolicies })));
+const SettingBackup = lazy(() => import('./Backup').then((m) => ({ default: m.SettingBackup })));
+const SettingChannel = lazy(() => import('./Channel').then((m) => ({ default: m.SettingChannel })));
+const SettingPayment = lazy(() => import('./Payment').then((m) => ({ default: m.SettingPayment })));
+const SettingReferral = lazy(() => import('./ReferralSetting').then((m) => ({ default: m.SettingReferral })));
+const SettingQuotaPacks = lazy(() => import('./QuotaPacksAdmin').then((m) => ({ default: m.SettingQuotaPacks })));
 
 // SETTING_CARDS 配置卡片 id 到组件的映射; 分组定义在 sections.ts, 这里只负责渲染。
 const SETTING_CARDS: Record<SettingCardID, () => ReactNode> = {
@@ -119,11 +120,19 @@ export function Setting() {
                 </div>
             ) : (
                 <div className="h-full min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
-                    <div className="workspace-settings columns-1 gap-4 md:columns-2 *:mb-4 *:break-inside-avoid">
-                        {active.cards.map((card) => (
-                            <Fragment key={card}>{SETTING_CARDS[card]()}</Fragment>
-                        ))}
-                    </div>
+                    <Suspense
+                        fallback={
+                            <div className="flex h-full items-center justify-center text-muted-foreground">
+                                <Loader2 className="size-5 animate-spin" />
+                            </div>
+                        }
+                    >
+                        <div className="workspace-settings columns-1 gap-4 md:columns-2 *:mb-4 *:break-inside-avoid">
+                            {active.cards.map((card) => (
+                                <Fragment key={card}>{SETTING_CARDS[card]()}</Fragment>
+                            ))}
+                        </div>
+                    </Suspense>
                 </div>
             )}
         </div>

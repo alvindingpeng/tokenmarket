@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpAZ, ShieldCheck, LayoutGrid } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ArrowUpAZ, ShieldCheck, LayoutGrid, Loader2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useChannelStats } from '@/api/channel';
 import { useAuth } from '@/api/user';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
 import { MorphingDialogDescription } from '@/components/ui/morphing-dialog';
 import { Card } from './Card';
-import { ChannelForm } from './Form';
-import { ChannelReviewQueue } from './Review';
 import { AccountImport } from './AccountImport';
 import { AccountImportBatch } from './AccountImportBatch';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListErrorState } from '@/components/common/ListErrorState';
+
+const ChannelForm = lazy(() => import('./Form').then((m) => ({ default: m.ChannelForm })));
+const ChannelReviewQueue = lazy(() => import('./Review').then((m) => ({ default: m.ChannelReviewQueue })));
 
 // ChannelActions 向稳定顶栏提供渠道页面的搜索、视图选项和创建入口。
 export function ChannelActions() {
@@ -51,7 +52,15 @@ export function ChannelActions() {
         >
             <div className="w-screen max-w-full md:max-w-3xl flex flex-col">
                 <MorphingDialogDescription disableLayoutAnimation>
-                    <ChannelForm />
+                    <Suspense
+                        fallback={
+                            <div className="flex h-full items-center justify-center py-8 text-muted-foreground">
+                                <Loader2 className="size-5 animate-spin" />
+                            </div>
+                        }
+                    >
+                        <ChannelForm />
+                    </Suspense>
                 </MorphingDialogDescription>
             </div>
         </PageActions>
@@ -128,7 +137,15 @@ export function Channel() {
                 </div>
             </div>
             {view === 'review' && isAdmin ? (
-                <ChannelReviewQueue />
+                <Suspense
+                    fallback={
+                        <div className="flex h-full items-center justify-center py-8 text-muted-foreground">
+                            <Loader2 className="size-5 animate-spin" />
+                        </div>
+                    }
+                >
+                    <ChannelReviewQueue />
+                </Suspense>
             ) : statsError ? (
                 // 失败时 statsData 是 undefined, 列表会变空, 而 VirtualizedGrid 在 rowCount === 0
                 // 时直接返回 null —— 整页纯空白, 用户会以为"渠道全丢了"。

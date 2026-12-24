@@ -17,7 +17,6 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
-import { snapdom } from '@zumer/snapdom';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
 import {
@@ -368,6 +367,7 @@ export function ChannelStats({ channel, onEdit }: {
 
         setIsSharing(true);
         try {
+            const { snapdom } = await import('@zumer/snapdom');
             const blob = await snapdom.toBlob(stage, {
                 type: 'png',
                 scale: 2,

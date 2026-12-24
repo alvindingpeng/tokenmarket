@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Download, Eye, EyeOff, Loader2, Share2, X } from 'lucide-react';
-import { snapdom } from '@zumer/snapdom';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
 import dayjs from 'dayjs';
@@ -59,6 +58,7 @@ export function HomeActions() {
         const timer = window.setTimeout(async () => {
             if (cancelled || !stageRef.current) return;
             try {
+                const { snapdom } = await import('@zumer/snapdom');
                 const blob = await snapdom.toBlob(stageRef.current, { type: 'png', scale: 2, embedFonts: true });
                 if (!cancelled) setPreview({ url: URL.createObjectURL(blob), blob });
             } catch (error) {
