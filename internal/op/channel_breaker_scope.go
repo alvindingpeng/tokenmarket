@@ -136,7 +136,10 @@ func maybeEscalateChannelOutageLocked(channelID int, now time.Time) {
 	if minutes <= 0 {
 		minutes = defaultBreakerModelMinutes
 	}
-	_ = recordChannelPauseLocked(channelID, now.Add(time.Duration(minutes)*time.Minute))
+	until := now.Add(time.Duration(minutes) * time.Minute)
+	if err := recordChannelPauseLocked(channelID, until); err == nil {
+		raiseChannelOutageAlert(channelID, brokenCount, activeCount, until)
+	}
 }
 
 // recordChannelPauseLocked persists a channel-level pause without shortening an existing longer pause.

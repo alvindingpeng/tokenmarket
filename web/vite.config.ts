@@ -1,4 +1,5 @@
 import path from 'node:path';
+import zlib from 'node:zlib';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -10,7 +11,12 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     compression({
-      algorithms: [defineAlgorithm('gzip', { level: 9 })],
+      algorithms: [
+        defineAlgorithm('gzip', { level: 9 }),
+        defineAlgorithm('brotliCompress', {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 },
+        }),
+      ],
       include: /\.(html|css|js|mjs|json|svg|txt|xml)$/,
       deleteOriginalAssets: true,
     }),

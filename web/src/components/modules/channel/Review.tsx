@@ -14,7 +14,6 @@ import {
     type ChannelReviewItem,
     type ChannelReviewStatus,
 } from '@/api/channel';
-import { reviewBadgeKey, reviewBadgeTone } from './reviewBadge';
 
 // formatTime 后端 RFC3339 转本地时间。
 function formatTime(value: string | null | undefined, fallback: string): string {
@@ -28,15 +27,9 @@ function formatTime(value: string | null | undefined, fallback: string): string 
 const STATUSES = ['', 'pending', 'draft', 'rejected', 'stale', 'approved'];
 
 
-// ReviewBadge 审核状态徽章: 渠道卡片与队列共用同一配色语义; approved 也照常显示, 全量可见状态。
-export function ReviewBadge({ status }: { status: ChannelReviewStatus }) {
-    const t = useTranslations('channel.review');
-    return (
-        <span className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${reviewBadgeTone(status)}`}>
-            {t(reviewBadgeKey(status))}
-        </span>
-    );
-}
+// ReviewBadge 已拆至独立文件以便 Card.tsx 不静态引入审核队列。
+import { ReviewBadge } from './ReviewBadge';
+export { ReviewBadge };
 
 // ChannelReviewQueue 渠道准入审核队列(P1): 管理员审批 pending 并代提交 draft/rejected/stale;
 // 驳回必填原因(op 层二次校验), 提交说明可留空。列表按作用域过滤, 渠道商只看自有渠道。

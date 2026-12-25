@@ -24,6 +24,7 @@ func init() {
 		Use(middleware.RequireJSON()).
 		AddRoute(
 			router.NewRoute("/list", http.MethodGet).
+				Use(middleware.ETag()).
 				Handle(getGroupList),
 		).
 		AddRoute(

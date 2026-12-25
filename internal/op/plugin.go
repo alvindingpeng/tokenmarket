@@ -771,14 +771,25 @@ func probePluginChannelModels(ctx context.Context, target model.ChannelConfig, c
 func probePluginKeyUsage(ctx context.Context, ch model.Channel, k model.ChannelKey) (balanceProbeResult, error) {
 	res, err := pluginHost().Usage(ctx, ch.SubPlatform, pluginAccountKey(k), parseChannelKeyPluginAuth(k), channelProxyURL(ch.ChannelConfig))
 	if err != nil {
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, "401") || strings.Contains(msg, "unauthorized") || strings.Contains(msg, "invalid_grant") || strings.Contains(msg, "expired") {
+			raisePluginAccountAlert(ch.ID, k.Name, ch.SubPlatform, "plugin_auth_failed", err.Error())
+		}
 		return balanceProbeResult{}, err
 	}
 	if res.Error != "" {
+		msg := strings.ToLower(res.Error)
+		if strings.Contains(msg, "401") || strings.Contains(msg, "unauthorized") || strings.Contains(msg, "invalid_grant") || strings.Contains(msg, "expired") {
+			raisePluginAccountAlert(ch.ID, k.Name, ch.SubPlatform, "plugin_auth_failed", res.Error)
+		}
 		return balanceProbeResult{}, errors.New(res.Error)
 	}
 	rem := res.Remaining
 	if res.Exhausted {
 		rem = 0
+		raisePluginAccountAlert(ch.ID, k.Name, ch.SubPlatform, "plugin_quota_exhausted", fmt.Sprintf("plugin account %s quota exhausted", k.Name))
+	} else if res.Limit != nil && *res.Limit > 0 && rem / *res.Limit < 0.1 {
+		raisePluginAccountAlert(ch.ID, k.Name, ch.SubPlatform, "plugin_quota_low", fmt.Sprintf("plugin account %s quota below 10%% (%.2f / %.2f)", k.Name, rem, *res.Limit))
 	}
 	cur := strings.TrimSpace(res.Currency)
 	if cur == "" {
@@ -807,6 +818,28 @@ func resolveEffectivePluginProxy(cfg model.ChannelConfig, egress model.ChannelEg
 // PreparePluginRelayRequest resolves baseURL, auth headers, and custom fetch requirement for a plugin relay round.
 func PreparePluginRelayRequest(ctx context.Context, ch model.Channel, egress model.ChannelEgress, k model.ChannelKey, modelName, npm string, headers map[string]string) (pluginhost.PreparedRequest, error) {
 	return pluginHost().PrepareRequest(ctx, ch.SubPlatform, pluginAccountKey(k), parseChannelKeyPluginAuth(k), resolveEffectivePluginProxy(ch.ChannelConfig, egress), modelName, npm, headers)
+}
+
+// PluginHostWatchdog checks whether enabled Magpie plugins have a live Bun/Node host
+// subprocess and restarts it cleanly if it has exited unexpectedly.
+func PluginHostWatchdog(ctx context.Context) error {
+	conn := db.GetDB()
+	if conn == nil {
+		return nil
+	}
+	var enabledCount int64
+	if err := conn.WithContext(ctx).Model(&model.InstalledPlugin{}).Where("enabled = ?", true).Count(&enabledCount).Error; err != nil {
+		return err
+	}
+	if enabledCount == 0 {
+		return nil
+	}
+	st := PluginRuntimeStatus()
+	if !st.Available || st.Running {
+		return nil
+	}
+	log.Warnf("plugin host watchdog: %d enabled plugins but host is down, restarting...", enabledCount)
+	return reloadAllInstalledPlugins(ctx)
 }
 
 // ExecutePluginRelayFetch delegates an HTTP call through the plugin's custom loader.fetch.

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -125,6 +126,20 @@ func listPluginMarket(c *gin.Context) {
 			}
 			filtered = append(filtered, it)
 		}
+	}
+
+	sortBy := strings.TrimSpace(c.Query("sort"))
+	if sortBy == "stars" || sortBy == "name" {
+		sorted := append([]op.PluginMarketView(nil), filtered...)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			if sortBy == "stars" {
+				if sorted[i].Stars != sorted[j].Stars {
+					return sorted[i].Stars > sorted[j].Stars
+				}
+			}
+			return strings.ToLower(sorted[i].Name) < strings.ToLower(sorted[j].Name)
+		})
+		filtered = sorted
 	}
 
 	total := len(filtered)

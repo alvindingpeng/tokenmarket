@@ -47,19 +47,28 @@ func static(urlPrefix string, fileSystem http.FileSystem) gin.HandlerFunc {
 			name = "/index.html"
 		}
 
-		acceptsGzip := strings.Contains(c.GetHeader("Accept-Encoding"), "gzip")
+		acceptEncoding := c.GetHeader("Accept-Encoding")
+		acceptsBr := strings.Contains(acceptEncoding, "br")
+		acceptsGzip := strings.Contains(acceptEncoding, "gzip")
 
 		var file http.File
-		var encoded, inflate bool
-		if acceptsGzip {
+		var encoding string
+		var inflate bool
+
+		if acceptsBr {
+			if file = openStatic(fileSystem, name+".br"); file != nil {
+				encoding = "br"
+			}
+		}
+		if file == nil && acceptsGzip {
 			if file = openStatic(fileSystem, name+".gz"); file != nil {
-				encoded = true
+				encoding = "gzip"
 			}
 		}
 		if file == nil {
 			file = openStatic(fileSystem, name)
 		}
-		if file == nil && !acceptsGzip {
+		if file == nil {
 			if file = openStatic(fileSystem, name+".gz"); file != nil {
 				inflate = true
 			}
@@ -75,14 +84,14 @@ func static(urlPrefix string, fileSystem http.FileSystem) gin.HandlerFunc {
 		} else {
 			c.Header("Cache-Control", "no-cache")
 		}
-		if encoded || inflate {
+		if encoding != "" || inflate {
 			c.Header("Vary", "Accept-Encoding")
 		}
 
 		var content io.ReadSeeker = file
 		switch {
-		case encoded:
-			c.Header("Content-Encoding", "gzip")
+		case encoding != "":
+			c.Header("Content-Encoding", encoding)
 			if ctype := mime.TypeByExtension(path.Ext(name)); ctype != "" {
 				c.Header("Content-Type", ctype)
 			}

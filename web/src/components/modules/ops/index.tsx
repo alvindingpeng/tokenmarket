@@ -3,7 +3,7 @@ import BillingRecovery from './BillingRecovery';
 import { UpstreamBillsSection } from './UpstreamBillsSection';
 import { MetricsSection } from './MetricsSection';
 import { useTranslations } from 'use-intl';
-import { FileSpreadsheet, Activity, Archive, DatabaseBackup, Gauge, HeartPulse, ListFilter, RefreshCw, Scale, ShieldAlert, StickyNote, Timer, Wallet } from 'lucide-react';
+import { FileSpreadsheet, Activity, Archive, DatabaseBackup, Gauge, HeartPulse, ListFilter, Play, RefreshCw, Scale, ShieldAlert, StickyNote, Timer, Wallet } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,7 +24,7 @@ import {
     useAlertDelivery, useArchives, useBackups, useBalanceFlow, useChannelAlerts, useChannelHealth,
     useAlertSilence, useCreateAlertSilence, useDeleteAlertSilence,
     useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget,
-    useLatencyBreakdown, useOpsOverview, useReconcileList, useRunAlertRedeliver, useRunBackup, useRunHealthCheck, useRunLogLifecycle, useRunReconcile, useRequeueAlert, useSetReconcileNote, useTaskStatus, useUndeliveredAlerts,
+    useLatencyBreakdown, useOpsOverview, useReconcileList, useRunAlertRedeliver, useRunBackup, useRunHealthCheck, useRunLogLifecycle, useRunReconcile, useRequeueAlert, useSetReconcileNote, useTaskStatus, useTriggerOpsTask, useUndeliveredAlerts,
     type AlertSilenceWindow, type BalanceFlow, type ChannelAlert, type ChannelHealth, type LatencyRow, type ReconcileRow, type SpendBudget, type TaskStatus, type UndeliveredAlert,
 } from '@/api/ops';
 import { LoadError, OpsTable, StaleWarning, type Col } from './OpsTable';
@@ -1272,6 +1272,8 @@ function RateLimitTopSection() {
 function TasksSection() {
     const t = useTranslations('ops');
     const { data, error, isLoading, isRefetching, refetch } = useTaskStatus();
+    const triggerTask = useTriggerOpsTask();
+    const [triggeringName, setTriggeringName] = useState<string | null>(null);
     const tasks: TaskStatus[] = data ?? [];
 
     // intervalLabel 周期人读格式; 未调度的任务显示关闭。
@@ -1318,6 +1320,30 @@ function TasksSection() {
             render: (row) => row.last_error
                 ? <span className='line-clamp-2 max-w-72 text-xs text-red-600 dark:text-red-400'>{row.last_error}</span>
                 : <span className='text-xs text-muted-foreground'>-</span>,
+        },
+        {
+            key: 'actions',
+            label: t('tasks.actions'),
+            render: (row) => (
+                <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={!row.scheduled || row.running || triggeringName === row.name}
+                    onClick={() => {
+                        setTriggeringName(row.name);
+                        triggerTask.mutate(row.name, {
+                            onSuccess: () => toast.success(t('tasks.triggered', { name: row.name })),
+                            onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+                            onSettled: () => setTriggeringName(null),
+                        });
+                    }}
+                    className='h-7 rounded-lg px-2 text-xs gap-1'
+                >
+                    <Play className='size-3' />
+                    {t('tasks.runNow')}
+                </Button>
+            ),
         },
     ];
 

@@ -120,3 +120,41 @@ func raiseModelDegradeAlert(channelModel model.ChannelModel, trips int, threshol
 		},
 	})
 }
+
+// raiseChannelOutageAlert 在多模型普遍故障触发渠道级短暂停时告警。
+func raiseChannelOutageAlert(channelID, brokenCount, activeCount int, until time.Time) {
+	subject := channelName(channelID)
+	minutes := int(time.Until(until).Round(time.Minute) / time.Minute)
+	if minutes < 1 {
+		minutes = 1
+	}
+	RaiseAlertFacts(context.Background(), AlertFacts{
+		ChannelID: channelID,
+		Subject:   subject,
+		Kind:      "channel_outage",
+		Reason:    fmt.Sprintf("channel %s paused due to widespread model outage (%d/%d models broken)", subject, brokenCount, activeCount),
+		Fields: []alert.Field{
+			{Label: "渠道", Value: subject},
+			{Label: "故障模型比例", Value: fmt.Sprintf("%d / %d", brokenCount, activeCount)},
+			{Label: "暂停时长", Value: fmt.Sprintf("%d 分钟", minutes)},
+			{Label: "自动恢复", Value: until.Format("2006-01-02 15:04:05")},
+		},
+	})
+}
+
+// raisePluginAccountAlert 在插件账号鉴权失效或额度耗尽/过低时发出告警。
+func raisePluginAccountAlert(channelID int, keyName, provider, kind, reason string) {
+	subject := channelName(channelID)
+	RaiseAlertFacts(context.Background(), AlertFacts{
+		ChannelID: channelID,
+		Subject:   subject,
+		Kind:      kind,
+		Reason:    fmt.Sprintf("plugin %s key %s: %s", provider, keyName, reason),
+		Fields: []alert.Field{
+			{Label: "渠道", Value: subject},
+			{Label: "插件供应商", Value: provider},
+			{Label: "账号凭据", Value: keyName},
+			{Label: "详情", Value: reason},
+		},
+	})
+}

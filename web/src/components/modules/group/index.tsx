@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { ArrowUpAZ, Filter } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowUpAZ, ChevronsDownUp, ChevronsUpDown, Filter } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { GroupCard } from './Card';
 import { ModelRuleEditor } from '@/components/modules/model/RuleEditor';
@@ -10,6 +10,7 @@ import { useModelAutoAddRules } from '@/api/model-rule';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListErrorState } from '@/components/common/ListErrorState';
+import { Button } from '@/components/ui/button';
 
 // GroupActions 向稳定顶栏提供分组页面的搜索、视图选项和创建入口。
 export function GroupActions() {
@@ -37,10 +38,11 @@ export function GroupActions() {
                 { value: 'all', label: t('popover.filter.group.all') },
                 { value: 'with-members', label: t('popover.filter.group.withMembers') },
                 { value: 'empty', label: t('popover.filter.group.empty') },
+                { value: 'unhealthy', label: t('popover.filter.group.unhealthy') },
             ]}
             filterValue={filter}
             onFilterChange={(value) => {
-                if (value === 'all' || value === 'with-members' || value === 'empty') setFilter(value);
+                if (value === 'all' || value === 'with-members' || value === 'empty' || value === 'unhealthy') setFilter(value);
             }}
         >
             <ModelRuleEditor
@@ -72,6 +74,7 @@ export function Group() {
     const searchTerm = usePageActionsStore((state) => state.searchTerms.group || '');
     const sortOrder = usePageActionsStore((state) => state.sortOrders.group === 'desc' ? 'desc' : 'asc');
     const filter = usePageActionsStore((state) => state.groupFilter);
+    const [expandSignal, setExpandSignal] = useState<{ mode: 'expand' | 'collapse'; seq: number } | undefined>(undefined);
 
     const sortedGroups = useMemo(() => {
         if (!groups) return [];
@@ -86,6 +89,14 @@ export function Group() {
 
         if (filter === 'with-members') return byName.filter((g) => (g.items?.length || 0) > 0);
         if (filter === 'empty') return byName.filter((g) => (g.items?.length || 0) === 0);
+        if (filter === 'unhealthy') {
+            return byName.filter((g) => {
+                const items = g.items || [];
+                const allDown = items.length > 0 && items.every((it) => !it.available);
+                const hasCooldown = Object.keys(g.runtime?.cooldowns ?? {}).length > 0;
+                return allDown || hasCooldown;
+            });
+        }
 
         return byName;
     }, [sortedGroups, searchTerm, filter]);
@@ -96,9 +107,35 @@ export function Group() {
         // 结果它自己的滚动区没有可滚内容(h == scrollHeight), 页面被整体裁掉 —— 一页滑不动。
         <div className="flex h-full min-h-0 flex-col gap-3">
             {/* 系统设置里那组条件只是全局默认; 想给单个模型另设一份, 入口在这里和顶栏漏斗。 */}
-            <p className="shrink-0 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                {t('ruleHint')}
-            </p>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t('ruleHint')}
+                </p>
+                {visibleGroups.length > 0 && (
+                    <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setExpandSignal((prev) => ({ mode: 'expand', seq: (prev?.seq ?? 0) + 1 }))}
+                            className="h-7 rounded-lg px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                        >
+                            <ChevronsUpDown className="size-3.5" />
+                            {t('card.expandAll')}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setExpandSignal((prev) => ({ mode: 'collapse', seq: (prev?.seq ?? 0) + 1 }))}
+                            className="h-7 rounded-lg px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                        >
+                            <ChevronsDownUp className="size-3.5" />
+                            {t('card.collapseAll')}
+                        </Button>
+                    </div>
+                )}
+            </div>
 
             <div className="min-h-0 flex-1">
             {groupsError ? (
@@ -121,6 +158,7 @@ export function Group() {
                         group={group}
                         now={deadline > runtimeNow ? runtimeNow : deadline}
                         rules={autoAddRules}
+                        expandSignal={expandSignal}
                     />
                 );
             }}

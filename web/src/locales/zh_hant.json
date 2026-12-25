@@ -130,12 +130,14 @@
                 "channel": {
                     "all": "全部供應源",
                     "enabled": "僅啟用",
-                    "disabled": "僅停用"
+                    "disabled": "僅停用",
+                    "broken": "僅熔斷"
                 },
                 "group": {
                     "all": "全部模型配置",
                     "withMembers": "有成員",
-                    "empty": "空模型配置"
+                    "empty": "空模型配置",
+                    "unhealthy": "僅異常"
                 },
                 "model": {
                     "all": "全部模型",
@@ -800,7 +802,9 @@
             "scoreUnhealthy": "成功率低於可靠性下限,總分已按比例折減",
             "memberSummary": "{available}/{total} 渠道可用",
             "expandHint": "點擊展開渠道清單",
-            "collapseHint": "收合渠道清單"
+            "collapseHint": "收合渠道清單",
+            "expandAll": "全部展開",
+            "collapseAll": "全部收合"
         },
         "detail": {
             "actions": {
@@ -2123,6 +2127,11 @@
                 "antigravityNotice": "以 Antigravity 應用程式的身分登入。需要部署方先設定環境變數 SWITCHYARD_ANTIGRAVITY_OAUTH_CLIENT_ID 與 _CLIENT_SECRET（Antigravity 的 client 不內建）。它的憑據與 Gemini CLI 的**不通用**：Gemini CLI 的權杖缺少 cclog 與 experimentsandconfigs 兩個 scope，用它拉模型或轉發都會 403。另外 Google 已停用 Gemini CLI 的免費層（UNSUPPORTED_CLIENT），個人訂閱帳號只能走這個平台。"
             },
             "platformNotAllowed": "這個渠道只接受 {required} 平台的憑據。{selected} 的憑據與它不通用: 缺少 cclog 與 experimentsandconfigs 兩個 scope, 拉模型與轉發都會 403, 憑據還會被隔離 30 分鐘。請改選 {required} 再導入。"
+        },
+        "batchBreaker": {
+            "brokenCount": "熔斷中 ({count})",
+            "resetAll": "一鍵重置全部熔斷",
+            "resetSuccess": "已重置 {count} 個渠道的熔斷狀態"
         }
     },
     "share": {
@@ -3068,7 +3077,10 @@
             "lastDuration": "耗時",
             "lastError": "最近錯誤",
             "never": "從未運行",
-            "desc": "後台任務的調度週期與最近運行情況(唯讀)。"
+            "desc": "後台任務的調度週期與最近運行情況(唯讀)。",
+            "actions": "操作",
+            "runNow": "執行",
+            "triggered": "已觸發任務：{name}"
         },
         "metrics": {
             "desc": "與 Prometheus 抓取同源的累計指標唯讀快照, 每 30 秒重新整理一次。計數是累計口徑而非視窗口徑: 顯示 0 表示從未記錄過, 不代表目前沒有流量。",
@@ -4176,7 +4188,11 @@
         "checkinDone": "簽到完成：{ok}/{total} 成功",
         "loadingAccounts": "正在載入帳號列表...",
         "noAccountsYet": "尚未登入帳號，點擊上方「新增帳號」開始授權。",
-        "close": "關閉"
+        "close": "關閉",
+        "sortDefault": "預設",
+        "sortStars": "Stars",
+        "sortName": "名稱",
+        "upgradePlugin": "重新安裝/更新到最新版"
     },
     "accounts": {
         "title": "上游帳號",

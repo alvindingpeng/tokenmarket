@@ -141,6 +141,11 @@ func init() {
 				Handle(listTaskStatus),
 		).
 		AddRoute(
+			router.NewRoute("/tasks/:name/run", http.MethodPost).
+				Allow(model.RoleAdmin).
+				Handle(runTaskNow),
+		).
+		AddRoute(
 			router.NewRoute("/silence/list", http.MethodGet).
 				Allow(model.RoleAdmin).
 				Handle(listAlertSilence),
@@ -650,6 +655,16 @@ func runAlertRequeue(c *gin.Context) {
 // 纯内存读取不碰库, 无超时必要; 只读意味着这个接口即使被频繁轮询也无副作用。
 func listTaskStatus(c *gin.Context) {
 	resp.Success(c, gin.H{"items": task.Snapshot()})
+}
+
+func runTaskNow(c *gin.Context) {
+	name := strings.TrimSpace(c.Param("name"))
+	if err := task.TriggerNow(name); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	audit(c, "ops.task_trigger", name, "")
+	resp.Success(c, gin.H{"ok": true, "name": name})
 }
 
 // listAlertSilence 静默窗口清单(含已过期的, 供回看与清理)。

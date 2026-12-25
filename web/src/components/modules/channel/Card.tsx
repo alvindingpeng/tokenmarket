@@ -9,7 +9,7 @@ import { lazy, Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, DollarSign, Layers, Loader2, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
-import { ReviewBadge } from './Review';
+import { ReviewBadge } from './ReviewBadge';
 import { TrustBadge } from './QualityBadge';
 import { usePageActionsStore } from '@/components/common/PageActions';
 import { ChannelPauseBadge } from './PauseBadge';

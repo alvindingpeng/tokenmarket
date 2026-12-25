@@ -130,12 +130,14 @@
                 "channel": {
                     "all": "全部渠道",
                     "enabled": "仅启用",
-                    "disabled": "仅禁用"
+                    "disabled": "仅禁用",
+                    "broken": "仅熔断"
                 },
                 "group": {
                     "all": "全部模型配置",
                     "withMembers": "有成员",
-                    "empty": "空模型配置"
+                    "empty": "空模型配置",
+                    "unhealthy": "仅异常"
                 },
                 "model": {
                     "all": "全部模型",
@@ -800,7 +802,9 @@
             "scoreUnhealthy": "成功率低于可靠性下限,总分已按比例折减",
             "memberSummary": "{available}/{total} 渠道可用",
             "expandHint": "点击展开渠道清单",
-            "collapseHint": "收起渠道清单"
+            "collapseHint": "收起渠道清单",
+            "expandAll": "全部展开",
+            "collapseAll": "全部收起"
         },
         "detail": {
             "actions": {
@@ -2123,6 +2127,11 @@
                 "antigravityNotice": "以 Antigravity 应用的身份登录。需要部署方先配置环境变量 SWITCHYARD_ANTIGRAVITY_OAUTH_CLIENT_ID 与 _CLIENT_SECRET（Antigravity 的 client 不内置）。它的凭据与 Gemini CLI 的**不通用**：Gemini CLI 的令牌缺少 cclog 与 experimentsandconfigs 两个 scope，用它拉模型或转发都会 403。另外 Google 已停用 Gemini CLI 的免费层（UNSUPPORTED_CLIENT），个人订阅账号只能走这个平台。"
             },
             "platformNotAllowed": "这个渠道只接受 {required} 平台的凭据。{selected} 的凭据与它不通用: 缺少 cclog 与 experimentsandconfigs 两个 scope, 拉模型与转发都会 403, 凭据还会被隔离 30 分钟。请改选 {required} 再导入。"
+        },
+        "batchBreaker": {
+            "brokenCount": "熔断中 ({count})",
+            "resetAll": "一键重置全部熔断",
+            "resetSuccess": "已重置 {count} 个渠道的熔断状态"
         }
     },
     "share": {
@@ -3068,7 +3077,10 @@
             "lastDuration": "耗时",
             "lastError": "最近错误",
             "never": "从未运行",
-            "desc": "后台任务的调度周期与最近运行情况(只读)。"
+            "desc": "后台任务的调度周期与最近运行情况(只读)。",
+            "actions": "操作",
+            "runNow": "运行",
+            "triggered": "已触发任务：{name}"
         },
         "metrics": {
             "desc": "与 Prometheus 抓取同源的累计指标只读快照, 每 30 秒刷新一次。计数是累计口径而非窗口口径: 显示 0 表示从未记录过, 不代表当前没有流量。",
@@ -4176,7 +4188,11 @@
         "checkinDone": "签到完成：{ok}/{total} 成功",
         "loadingAccounts": "正在加载账号列表...",
         "noAccountsYet": "暂未登录账号，点击上方「添加账号」开始授权。",
-        "close": "关闭"
+        "close": "关闭",
+        "sortDefault": "默认",
+        "sortStars": "Stars",
+        "sortName": "名称",
+        "upgradePlugin": "重新安装/更新到最新版"
     },
     "accounts": {
         "title": "上游账号",

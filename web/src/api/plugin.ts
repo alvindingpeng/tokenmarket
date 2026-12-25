@@ -105,6 +105,7 @@ export type PluginMarketQuery = {
     pageSize?: number;
     tab?: string;
     q?: string;
+    sort?: 'default' | 'stars' | 'name';
 };
 
 export type InstalledPluginsResponse = {
@@ -147,14 +148,16 @@ export function usePluginMarket(params: PluginMarketQuery = {}, enabled = true) 
     const pageSize = params.pageSize ?? 24;
     const tab = params.tab ?? 'all';
     const q = (params.q ?? '').trim();
+    const sort = params.sort ?? 'default';
     return useQuery({
-        queryKey: ['plugins', 'market', page, pageSize, tab, q],
+        queryKey: ['plugins', 'market', page, pageSize, tab, q, sort],
         queryFn: ({ signal }) => {
             const qs = new URLSearchParams();
             qs.set('page', String(page));
             qs.set('page_size', String(pageSize));
             if (tab && tab !== 'all') qs.set('tab', tab);
             if (q) qs.set('q', q);
+            if (sort && sort !== 'default') qs.set('sort', sort);
             return apiRequest<PluginMarketResponse>(`/api/v1/plugins/market?${qs.toString()}`, { signal });
         },
         placeholderData: keepPreviousData,

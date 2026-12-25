@@ -123,6 +123,7 @@ export function Plugins() {
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [tab, setTab] = useState<FilterTab>('all');
+    const [sortBy, setSortBy] = useState<'default' | 'stars' | 'name'>('default');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState<number>(24);
     const [installingPkg, setInstallingPkg] = useState<string | null>(null);
@@ -135,7 +136,7 @@ export function Plugins() {
         return () => window.clearTimeout(timer);
     }, [search]);
 
-    const marketQuery = usePluginMarket({ page, pageSize, tab, q: debouncedSearch });
+    const marketQuery = usePluginMarket({ page, pageSize, tab, q: debouncedSearch, sort: sortBy });
     const installedQuery = useInstalledPlugins();
     const refreshMarket = useRefreshPluginMarket();
     const installPlugin = useInstallPlugin();
@@ -308,6 +309,26 @@ export function Plugins() {
                             {label}
                         </Button>
                     ))}
+                    <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                    {([
+                        ['default', t('sortDefault')],
+                        ['stars', t('sortStars')],
+                        ['name', t('sortName')],
+                    ] as ['default' | 'stars' | 'name', string][]).map(([id, label]) => (
+                        <Button
+                            key={id}
+                            type="button"
+                            size="sm"
+                            variant={sortBy === id ? 'secondary' : 'ghost'}
+                            onClick={() => {
+                                setSortBy(id);
+                                setPage(1);
+                            }}
+                            className="h-8 rounded-xl px-2.5 text-xs"
+                        >
+                            {label}
+                        </Button>
+                    ))}
                 </div>
             </div>
 
@@ -432,6 +453,17 @@ export function Plugins() {
                                             >
                                                 <ExternalLink className="size-3" />
                                                 {t('openChannel')}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                disabled={busy || installingPkg !== null}
+                                                title={t('upgradePlugin')}
+                                                onClick={() => handleInstall(item.package)}
+                                                className="h-7 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground"
+                                            >
+                                                <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
                                             </Button>
                                             <Button
                                                 type="button"

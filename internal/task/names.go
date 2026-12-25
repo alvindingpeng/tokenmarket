@@ -36,4 +36,6 @@ const (
 	TaskRechargeExpire          = "recharge_expire"            // 关闭超时未支付的充值单, 不再只靠下单/列表时懒执行。
 	TaskChannelBalanceProbe     = "channel_balance_probe"      // 定时主动探测兼容渠道的上游 Key 余额。
 	TaskPluginDailyCheckin      = "plugin_daily_checkin"       // 插件供应商渠道定时每日签到（由插件 auth.checkin 提供）。
+	TaskPluginHostWatchdog      = "plugin_host_watchdog"       // 插件宿主子进程健康巡检与异常自动拉起。
+	TaskDBOptimize              = "db_optimize"                // SQLite 低峰期 WAL 检查点与 PRAGMA optimize。
 )

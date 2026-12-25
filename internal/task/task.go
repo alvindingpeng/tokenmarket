@@ -470,6 +470,27 @@ type TaskStatus struct {
 	LastError    string        `json:"last_error,omitempty"`
 }
 
+// TriggerNow asynchronously executes a scheduled task immediately if it exists and is idle.
+func TriggerNow(name string) error {
+	tasksMu.Lock()
+	entry, ok := tasks[name]
+	if !ok {
+		tasksMu.Unlock()
+		return ErrNotRegistered
+	}
+	if entry.running {
+		tasksMu.Unlock()
+		return &taskBusyError{name: name}
+	}
+	tasksMu.Unlock()
+	go entry.run()
+	return nil
+}
+
+type taskBusyError struct{ name string }
+
+func (e *taskBusyError) Error() string { return "task is already running: " + e.name }
+
 // Snapshot 返回全部已定义任务(含未调度的)的运行状态, 名称有序保证输出稳定。
 // 只读: 用同一把 tasksMu, 与写路径互斥, 不会看到半更新的状态。
 func Snapshot() []TaskStatus {

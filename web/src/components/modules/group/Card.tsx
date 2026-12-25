@@ -70,10 +70,12 @@ export const GroupCard = memo(function GroupCard({
     group,
     now,
     rules,
+    expandSignal,
 }: {
     group: Group;
     now: number;
     rules: Map<string, ModelAutoAddRule> | undefined;
+    expandSignal?: { mode: 'expand' | 'collapse'; seq: number };
 }) {
     const t = useTranslations('group');
     const updateGroup = useUpdateGroup();
@@ -84,6 +86,11 @@ export const GroupCard = memo(function GroupCard({
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [members, setMembers] = useState<SelectedMember[]>([]);
     const isDragging = useRef(false);
+
+    useEffect(() => {
+        if (!expandSignal) return;
+        setExpanded(expandSignal.mode === 'expand');
+    }, [expandSignal]);
 
     // 成员的名称, 所属渠道与可用性由后端随分组给出, 此处只做展示形状的转换。
     // 不可用的成员同样列出: 否则用户看不到它的存在也就无法移除。

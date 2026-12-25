@@ -23,8 +23,8 @@ interface PageActionOption {
 type PageActionPage = 'channel' | 'group' | 'model' | 'market';
 type PageActionLayout = 'grid' | 'list';
 type PageActionSortOrder = 'asc' | 'desc';
-type ChannelFilter = 'all' | 'enabled' | 'disabled';
-type GroupFilter = 'all' | 'with-members' | 'empty';
+type ChannelFilter = 'all' | 'enabled' | 'disabled' | 'broken';
+type GroupFilter = 'all' | 'with-members' | 'empty' | 'unhealthy';
 type ModelFilter = 'all' | 'priced' | 'free';
 // 广场的排序维度: 每个维度自带唯一最优方向, 故这里只有"按什么排", 没有正序/倒序。
 type MarketSortBy = 'price' | 'success' | 'latency' | 'name';

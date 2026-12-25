@@ -584,6 +584,30 @@ func Init() {
 			return op.WebhookCleanupRun(ctx)
 		},
 	})
+
+	// Bun 插件宿主健康巡检：有启用插件但宿主异常退出时自动拉起。
+	Define(Spec{
+		Name:       TaskPluginHostWatchdog,
+		Interval:   fixedInterval(2 * time.Minute),
+		RunOnStart: false,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return op.PluginHostWatchdog(ctx)
+		},
+	})
+
+	// SQLite 维护：每日执行轻量 WAL checkpoint 与 PRAGMA optimize。
+	Define(Spec{
+		Name:       TaskDBOptimize,
+		Interval:   fixedInterval(24 * time.Hour),
+		RunOnStart: false,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			return op.DatabaseOptimize(ctx)
+		},
+	})
 }
 
 // fixedInterval 固定周期。

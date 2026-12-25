@@ -35,6 +35,7 @@ func init() {
 		AddRoute(
 			router.NewRoute("/stats", http.MethodGet).
 				Allow(model.RoleAdmin, model.RoleReseller).
+				Use(middleware.ETag()).
 				Handle(listChannelStats),
 		).
 		AddRoute(

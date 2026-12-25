@@ -468,6 +468,20 @@ export function useTaskStatus() {
     });
 }
 
+// useTriggerOpsTask 立即触发单个后台任务执行一次。
+export function useTriggerOpsTask() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (name: string) =>
+            apiRequest<{ ok: boolean; name: string }>(`/api/v1/ops/tasks/${encodeURIComponent(name)}/run`, {
+                method: 'POST',
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['ops', 'tasks'] });
+        },
+    });
+}
+
 // AlertSilenceWindow 告警静默窗口: 计划内维护期间告警照常落库但不外发。
 export type AlertSilenceWindow = {
     id: number;

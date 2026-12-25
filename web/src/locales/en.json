@@ -130,12 +130,14 @@
                 "channel": {
                     "all": "All channels",
                     "enabled": "Enabled only",
-                    "disabled": "Disabled only"
+                    "disabled": "Disabled only",
+                    "broken": "Broken only"
                 },
                 "group": {
                     "all": "All model configs",
                     "withMembers": "With members",
-                    "empty": "Empty model configs"
+                    "empty": "Empty model configs",
+                    "unhealthy": "Unhealthy only"
                 },
                 "model": {
                     "all": "All models",
@@ -800,7 +802,9 @@
             "scoreUnhealthy": "Success rate is below the reliability floor; the total is discounted",
             "memberSummary": "{available}/{total} channels available",
             "expandHint": "Click to expand channels",
-            "collapseHint": "Collapse channels"
+            "collapseHint": "Collapse channels",
+            "expandAll": "Expand all",
+            "collapseAll": "Collapse all"
         },
         "detail": {
             "actions": {
@@ -2123,6 +2127,11 @@
                 "antigravityNotice": "Login as the Antigravity app. Requires the deployment to configure SWITCHYARD_ANTIGRAVITY_OAUTH_CLIENT_ID and _CLIENT_SECRET first (the Antigravity client is not built in). Its credential is NOT interchangeable with the Gemini CLI one: the Gemini CLI token lacks the cclog and experimentsandconfigs scopes, so pulling models or relaying returns 403. Google has also retired the Gemini CLI free tier for individuals (UNSUPPORTED_CLIENT), so personal subscriptions must use this platform."
             },
             "platformNotAllowed": "This channel only accepts {required} credentials. {selected} credentials are not interchangeable: they lack the cclog and experimentsandconfigs scopes, so pulling models and relaying return 403 and the credential is isolated for 30 minutes. Switch to {required} before importing."
+        },
+        "batchBreaker": {
+            "brokenCount": "Broken ({count})",
+            "resetAll": "Reset all breakers",
+            "resetSuccess": "Reset breakers on {count} channels"
         }
     },
     "share": {
@@ -3068,7 +3077,10 @@
             "lastDuration": "Duration",
             "lastError": "Last error",
             "never": "Never ran",
-            "desc": "Read-only snapshot of background task schedules and recent runs."
+            "desc": "Read-only snapshot of background task schedules and recent runs.",
+            "actions": "Actions",
+            "runNow": "Run",
+            "triggered": "Triggered task: {name}"
         },
         "metrics": {
             "desc": "Read-only snapshot of the same totals Prometheus scrapes, refreshed every 30 seconds. Counts are cumulative, not windowed: a zero means nothing has ever been recorded, not that traffic stopped.",
@@ -4176,7 +4188,11 @@
         "checkinDone": "Check-in finished: {ok}/{total} succeeded",
         "loadingAccounts": "Loading accounts...",
         "noAccountsYet": "No accounts signed in yet. Click \"Add Account\" above to authorize.",
-        "close": "Close"
+        "close": "Close",
+        "sortDefault": "Default",
+        "sortStars": "Stars",
+        "sortName": "Name",
+        "upgradePlugin": "Reinstall / upgrade to latest"
     },
     "accounts": {
         "title": "Upstream accounts",
