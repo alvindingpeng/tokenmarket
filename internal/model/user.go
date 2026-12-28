@@ -156,10 +156,15 @@ type User struct {
 	TOTPRecoveryHashes  string    `json:"-" gorm:"not null;default:''"`
 	TOTPAttempts        int       `json:"-" gorm:"not null;default:0"`
 	TOTPAttemptWindow   int64     `json:"-" gorm:"not null;default:0"`
-	InviteCode          *string   `json:"invite_code,omitempty" gorm:"size:16;uniqueIndex"`
-	InvitedBy           uint      `json:"invited_by,omitempty" gorm:"index;default:0"`
-	RegisterIP          string    `json:"register_ip,omitempty" gorm:"size:64;index;default:''"`
-	CreatedAt           time.Time `json:"created_at"`
+	InviteCode            *string   `json:"invite_code,omitempty" gorm:"size:16;uniqueIndex"`
+	InvitedBy             uint      `json:"invited_by,omitempty" gorm:"index;default:0"`
+	RegisterIP            string    `json:"register_ip,omitempty" gorm:"size:64;index;default:''"`
+	CreditLimit           float64   `json:"credit_limit" gorm:"type:decimal(18,6);not null;default:0"`
+	AutoRechargeEnabled   bool      `json:"auto_recharge_enabled" gorm:"not null;default:false"`
+	AutoRechargeThreshold float64   `json:"auto_recharge_threshold" gorm:"type:decimal(18,6);not null;default:0"`
+	AutoRechargeAmount    float64   `json:"auto_recharge_amount" gorm:"type:decimal(18,6);not null;default:0"`
+	AutoRechargeLastAt    int64     `json:"auto_recharge_last_at,omitempty" gorm:"not null;default:0"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 
 type UserLogin struct {
@@ -225,14 +230,15 @@ type UserChangeTimezone struct {
 // UserManageRequest 管理员用户管理请求; 字段按操作语义选用。
 // Balance 为指针: 未提交表示不调整余额, 提交 0 表示清零。
 type UserManageRequest struct {
-	ID       uint       `json:"id"`
-	Username string     `json:"username"`
-	Email    string     `json:"email"`
-	Role     Role       `json:"role"`
-	Status   UserStatus `json:"status"`
-	Tier     UserTier   `json:"tier"`
-	Password string     `json:"password"`
-	Balance  *float64   `json:"balance"`
+	ID          uint       `json:"id"`
+	Username    string     `json:"username"`
+	Email       string     `json:"email"`
+	Role        Role       `json:"role"`
+	Status      UserStatus `json:"status"`
+	Tier        UserTier   `json:"tier"`
+	Password    string     `json:"password"`
+	Balance     *float64   `json:"balance"`
+	CreditLimit *float64   `json:"credit_limit"`
 }
 
 // UserView 对外展示的账号信息, 不含密码与令牌版本。
@@ -259,6 +265,10 @@ type UserView struct {
 	// 只下发**数量**: 用途是提醒"快用完了, 该重新生成"; 哈希与明文都是能直接进门的凭据, 绝不下发。
 	TOTPRecoveryRemaining int       `json:"totp_recovery_remaining,omitempty"`
 	InviteCode            string    `json:"invite_code,omitempty"`
+	CreditLimit           float64   `json:"credit_limit"`
+	AutoRechargeEnabled   bool      `json:"auto_recharge_enabled"`
+	AutoRechargeThreshold float64   `json:"auto_recharge_threshold"`
+	AutoRechargeAmount    float64   `json:"auto_recharge_amount"`
 	CreatedAt             time.Time `json:"created_at"`
 }
 
@@ -294,6 +304,10 @@ func (u *User) View() UserView {
 		TOTPEnabled:           u.TOTPEnabled,
 		TOTPRecoveryRemaining: recoveryRemaining(*u),
 		InviteCode:            inviteCode,
+		CreditLimit:           u.CreditLimit,
+		AutoRechargeEnabled:   u.AutoRechargeEnabled,
+		AutoRechargeThreshold: u.AutoRechargeThreshold,
+		AutoRechargeAmount:    u.AutoRechargeAmount,
 		CreatedAt:             u.CreatedAt,
 	}
 }

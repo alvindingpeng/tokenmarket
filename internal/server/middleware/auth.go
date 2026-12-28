@@ -132,6 +132,7 @@ func APIKeyAuth() gin.HandlerFunc {
 		c.Set("routing_preference", apiKeyObj.RoutingPreference)
 		c.Set("api_key_id", apiKeyObj.ID)
 		c.Set("api_key_user_id", int(apiKeyObj.UserID))
+		c.Set("api_key_org_id", int(apiKeyObj.OrgID))
 		c.Next()
 	}
 }

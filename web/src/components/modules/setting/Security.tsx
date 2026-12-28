@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { OAuthSettingsTab } from './OAuthSettingsTab';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import {
     useGuardRules,
@@ -128,6 +129,7 @@ export function SettingSecurity() {
                     <TabsTrigger value="guard" className="rounded-lg text-xs">{t('tabs.guard')}</TabsTrigger>
                     <TabsTrigger value="antispam" className="rounded-lg text-xs">{t('tabs.antispam')}</TabsTrigger>
                     <TabsTrigger value="anomaly" className="rounded-lg text-xs">{t('tabs.anomaly')}</TabsTrigger>
+                    <TabsTrigger value="oauth" className="rounded-lg text-xs">{t('tabs.oauth')}</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="guard" className="space-y-4 pt-3">
@@ -373,6 +375,10 @@ export function SettingSecurity() {
                         </label>
                         <p className="mt-1 text-xs text-muted-foreground">{t('anomaly.usageEstimateHint')}</p>
                     </div>
+                </TabsContent>
+
+                <TabsContent value="oauth">
+                    <OAuthSettingsTab />
                 </TabsContent>
             </Tabs>
         </section>

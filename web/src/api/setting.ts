@@ -141,6 +141,25 @@ export const SettingKey = {
     AnomalyHourlyThreshold: 'anomaly_hourly_threshold',
     AnomalyAutoFreezeKey: 'anomaly_auto_freeze_key',
     UsageEstimateFallback: 'usage_estimate_fallback_enabled',
+
+    // Phase 2: 第三方 OAuth2 & 企业 OIDC SSO
+    OAuthCallbackBaseURL: 'oauth.callback_base_url',
+    OAuthGitHubEnabled: 'oauth.github.enabled',
+    OAuthGitHubClientID: 'oauth.github.client_id',
+    OAuthGitHubClientSecret: 'oauth.github.client_secret',
+    OAuthGoogleEnabled: 'oauth.google.enabled',
+    OAuthGoogleClientID: 'oauth.google.client_id',
+    OAuthGoogleClientSecret: 'oauth.google.client_secret',
+    OAuthLinuxDOEnabled: 'oauth.linuxdo.enabled',
+    OAuthLinuxDOClientID: 'oauth.linuxdo.client_id',
+    OAuthLinuxDOClientSecret: 'oauth.linuxdo.client_secret',
+    OAuthOIDCEnabled: 'oauth.oidc.enabled',
+    OAuthOIDCName: 'oauth.oidc.name',
+    OAuthOIDCIssuer: 'oauth.oidc.issuer',
+    OAuthOIDCClientID: 'oauth.oidc.client_id',
+    OAuthOIDCClientSecret: 'oauth.oidc.client_secret',
+    OAuthOIDCScopes: 'oauth.oidc.scopes',
+    OAuthOIDCAutoOrgDomains: 'oauth.oidc.auto_org_domains',
 } as const;
 
 /**

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/conf"
+	"github.com/alvindingpeng/switchyard/internal/relay"
 	_ "github.com/alvindingpeng/switchyard/internal/server/handlers"
 	"github.com/alvindingpeng/switchyard/internal/server/middleware"
 	"github.com/alvindingpeng/switchyard/internal/server/resp"
@@ -24,8 +25,9 @@ import (
 // 换成"整体替换指针"之后, 正在运行的那个实例只被读取、不再被改写;
 // 与此同时 Close 变成幂等且可重入 —— 重复调用、或在从未启动时调用都不panic。
 var (
-	httpMu  sync.Mutex
-	httpSrv *http.Server
+	httpMu          sync.Mutex
+	httpSrv         *http.Server
+	batchWorkerStop context.CancelFunc
 )
 
 // currentHTTPServer 返回当前服务实例; 未启动时为 nil。
@@ -90,6 +92,9 @@ func Start() error {
 	}
 	applyTimeouts(srv)
 	setHTTPServer(srv)
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	batchWorkerStop = workerCancel
+	relay.StartBatchWorker(workerCtx)
 	// 协程持有 srv 本身而不是去读包级变量: 包级变量会在停服时就地清空。
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -144,6 +149,10 @@ const shutdownGrace = 30 * time.Second
 // 用 Shutdown 而不是 Close —— 后者直接断开所有连接(含正在传输的 SSE),
 // 用户看到的是"回答突然中断", 而服务端日志里没有任何错误可查。
 func Close() error {
+	if batchWorkerStop != nil {
+		batchWorkerStop()
+		batchWorkerStop = nil
+	}
 	srv := setHTTPServer(nil)
 	if srv == nil {
 		return nil // 从未启动成功, 或已经关过: 停服必须可重入。

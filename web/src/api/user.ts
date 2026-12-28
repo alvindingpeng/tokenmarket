@@ -50,6 +50,7 @@ export type UserView = {
     tier?: UserTier | '';
     balance: number;
     frozen: number;
+    credit_limit?: number;
     total_spent: number;
     total_revenue: number;
     total_recharged: number;

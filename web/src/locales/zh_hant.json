@@ -65,7 +65,11 @@
     "trustDeviceHint": "本機在憑證過期前免輸動態碼",
     "inviteCode": "邀請碼（可選）",
     "inviteCodePlaceholder": "若有好友邀請碼可於此填寫",
-    "inviteCodeHint": "透過邀請連結進入會自動帶入，註冊後雙方可享獎勵政策。"
+    "inviteCodeHint": "透過邀請連結進入會自動帶入，註冊後雙方可享獎勵政策。",
+    "oauth": {
+      "divider": "或使用第三方登入",
+      "continueWith": "使用 {provider} 登入"
+    }
   },
   "apiKeyDashboard": {
     "error": "載入資料失敗",
@@ -368,7 +372,9 @@
         "advanced": "進階安全與限流",
         "allowedIPs": "IP 白名單（支援 CIDR，逗號或換行分隔）",
         "modelMapping": "模型名對應（每行 用戶端名=內部分組名）",
-        "concurrent": "併發上限"
+        "concurrent": "併發上限",
+        "organization": "歸屬組織（可選）",
+        "personalAccount": "個人帳戶"
       },
       "stats": {
         "breakerReset": "已解除 {name} 的熔斷",
@@ -790,7 +796,9 @@
       "grantUserId": "使用者 ID",
       "grantSubmit": "手動贈送",
       "granted": "已發放給使用者",
-      "grantFailed": "贈送失敗"
+      "grantFailed": "贈送失敗",
+      "discountRatio": "訂閱折扣倍率 (0.01-1)",
+      "grantTier": "購買後升級等級（可選）"
     },
     "security": {
       "title": "安全與風控",
@@ -801,7 +809,8 @@
       "tabs": {
         "guard": "內容安全",
         "antispam": "註冊防刷",
-        "anomaly": "異常與兜底"
+        "anomaly": "異常與兜底",
+        "oauth": "SSO 登入"
       },
       "guard": {
         "enabled": "啟用內容安全網關",
@@ -847,6 +856,14 @@
         "autoFreeze": "命中異常時自動凍結 API Key",
         "usageEstimate": "上游缺用量時啟用本地估算計費",
         "usageEstimateHint": "當成功請求或有輸出的中斷串流未回傳 usage 時，按本地估算計費並在日誌標記為估算。"
+      },
+      "oauth": {
+        "saved": "已儲存",
+        "callbackBase": "回呼基礎 URL（留空自動跟隨目前網域）",
+        "secretConfigured": "已設定（留空保持不變）",
+        "oidcTitle": "企業 OIDC SSO",
+        "oidcNamePlaceholder": "按鈕顯示名稱（如 企業飛書 / Okta）",
+        "autoOrgDomains": "允許自動加入組織的郵箱網域（逗號分隔，如 company.com）"
       }
     }
   },
@@ -1196,6 +1213,30 @@
       "empty": "收藏裡還沒有模型 —— 點卡片上的星標即可加入",
       "add": "把 {name} 加入收藏",
       "remove": "把 {name} 移出收藏"
+    },
+    "view": {
+      "models": "模型廣場",
+      "leaderboard": "公開榜單"
+    },
+    "leaderboard": {
+      "searchPlaceholder": "搜尋模型或廠商…",
+      "sortRequests": "按呼叫量",
+      "sortPrice": "按價格",
+      "sortLatency": "按延遲",
+      "sortUptime": "按可用率",
+      "colModel": "模型 / 渠道數",
+      "colPrice": "輸入 / 輸出單價",
+      "colLatency": "平均延遲",
+      "colUptime": "7日可用率",
+      "colRequests": "樣本數",
+      "colAction": "接入",
+      "quickSetup": "一鍵設定",
+      "online": "可用",
+      "offline": "不可用",
+      "setupTitle": "接入 {model}",
+      "copy": "複製",
+      "copied": "已複製到剪貼簿",
+      "copyFailed": "複製失敗"
     }
   },
   "model": {
@@ -2563,7 +2604,8 @@
       "save": "儲存",
       "saving": "儲存中...",
       "balance": "餘額",
-      "balanceHint": "按絕對值直接調整;與原值一致則不改動。"
+      "balanceHint": "按絕對值直接調整;與原值一致則不改動。",
+      "creditLimit": "後付費授信額度（USD）"
     },
     "action": {
       "edit": "編輯",
@@ -3706,6 +3748,23 @@
       "buy": "立即購買",
       "purchaseSuccess": "購買成功，已優先啟用該額度包",
       "purchaseFailed": "購買失敗"
+    },
+    "enterprise": {
+      "autoRechargeTitle": "自動儲值提醒",
+      "autoRechargeEnable": "餘額低於閾值時提醒儲值",
+      "threshold": "觸發閾值（USD）",
+      "amount": "建議儲值金額（USD）",
+      "saveBtn": "儲存設定",
+      "saved": "已儲存自動儲值設定",
+      "saveFailed": "儲存失敗",
+      "creditLimit": "授信額度 ${amount}",
+      "invoiceTitle": "電子對帳單 / 發票",
+      "invoiceDesc": "按月產生可列印對帳單（支援儲存為 PDF）或匯出 CSV 明細。",
+      "month": "帳單月份",
+      "account": "帳單帳戶",
+      "personal": "個人帳戶",
+      "printInvoice": "檢視 / 列印 PDF",
+      "exportCsv": "匯出 CSV"
     }
   },
   "redemption": {
@@ -4370,5 +4429,30 @@
       "duration": "耗時",
       "tokens": "輸入 {in} / 輸出 {out} tokens"
     }
+  },
+  "org": {
+    "title": "組織 / 團隊",
+    "description": "共享組織餘額與授信額度，管理成員權限與組織級 API Key。",
+    "name": "組織名稱",
+    "namePlaceholder": "例如：研發中心",
+    "descLabel": "簡介",
+    "descPlaceholder": "可選備註",
+    "ssoDomains": "SSO 自動加入網域",
+    "create": "建立組織",
+    "created": "組織已建立",
+    "empty": "暫未加入任何組織，可在此建立新團隊。",
+    "balance": "組織餘額",
+    "creditLimit": "授信額度",
+    "monthSpent": "本月消耗",
+    "membersKeys": "成員 / Key",
+    "transferLabel": "從個人錢包轉入組織（USD）",
+    "transferBtn": "劃轉",
+    "transferred": "劃轉成功",
+    "membersTitle": "團隊成員",
+    "memberPlaceholder": "使用者名稱或郵箱",
+    "addMember": "新增成員",
+    "memberAdded": "成員已新增",
+    "removeMember": "移除成員",
+    "error": "操作失敗"
   }
 }

@@ -17,6 +17,7 @@ export interface UserManageRequest {
     role: Role;
     status: 'active' | 'pending' | 'disabled';
     balance?: number;
+    credit_limit?: number;
     tier?: UserTier;
 }
 

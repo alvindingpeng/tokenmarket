@@ -31,6 +31,8 @@ export function SettingQuotaPacks() {
     const [durationDays, setDurationDays] = useState('30');
     const [dailyLimit, setDailyLimit] = useState('0');
     const [allowedModels, setAllowedModels] = useState('');
+    const [discountRatio, setDiscountRatio] = useState('1');
+    const [grantTier, setGrantTier] = useState('');
     const [grantUserId, setGrantUserId] = useState('');
     const [grantPlanId, setGrantPlanId] = useState('');
 
@@ -51,6 +53,8 @@ export function SettingQuotaPacks() {
                     .split(',')
                     .map((s) => s.trim())
                     .filter(Boolean),
+                discount_ratio: parseFloat(discountRatio) || 1,
+                grant_tier: grantTier.trim(),
                 enabled: true,
                 sort_order: plans.length,
             });
@@ -146,6 +150,14 @@ export function SettingQuotaPacks() {
                 <div className="space-y-1 sm:col-span-2">
                     <Label className="text-xs">{t('quotaPacks.allowedModels')}</Label>
                     <Input value={allowedModels} onChange={(e) => setAllowedModels(e.target.value)} placeholder={t('quotaPacks.allowedModelsPlaceholder')} className="h-8 rounded-xl text-xs" />
+                </div>
+                <div className="space-y-1">
+                    <Label className="text-xs">{t('quotaPacks.discountRatio')}</Label>
+                    <Input type="number" step="0.01" min="0.01" max="1" value={discountRatio} onChange={(e) => setDiscountRatio(e.target.value)} className="h-8 rounded-xl text-xs" />
+                </div>
+                <div className="space-y-1">
+                    <Label className="text-xs">{t('quotaPacks.grantTier')}</Label>
+                    <Input value={grantTier} onChange={(e) => setGrantTier(e.target.value)} placeholder="pro / enterprise" className="h-8 rounded-xl text-xs" />
                 </div>
                 <div className="sm:col-span-2">
                     <Button type="submit" size="sm" className="h-8 rounded-xl text-xs" disabled={createPlan.isPending}>

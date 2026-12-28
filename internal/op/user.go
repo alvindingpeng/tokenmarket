@@ -546,3 +546,53 @@ func UserBumpTokenVersion(id uint) error {
 	userCache.Set(int(id), user)
 	return nil
 }
+
+// UserUpdateCreditLimit updates a user's postpaid credit limit (admin-only).
+func UserUpdateCreditLimit(id uint, limit float64) error {
+	if math.IsNaN(limit) || math.IsInf(limit, 0) || limit < 0 {
+		return fmt.Errorf("credit limit must be non-negative")
+	}
+	user, err := UserGetByID(id)
+	if err != nil {
+		if dbErr := db.GetDB().First(&user, id).Error; dbErr != nil {
+			return err
+		}
+	}
+	if err := db.GetDB().Model(&model.User{}).Where("id = ?", id).Update("credit_limit", limit).Error; err != nil {
+		return err
+	}
+	user.CreditLimit = limit
+	userCache.Set(int(id), user)
+	return nil
+}
+
+// UserUpdateAutoRecharge updates a user's self-service auto-recharge preferences.
+func UserUpdateAutoRecharge(id uint, enabled bool, threshold, amount float64) error {
+	if math.IsNaN(threshold) || math.IsInf(threshold, 0) || threshold < 0 {
+		return fmt.Errorf("threshold must be non-negative")
+	}
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || amount < 0 {
+		return fmt.Errorf("amount must be non-negative")
+	}
+	if enabled && (threshold <= 0 || amount <= 0) {
+		return fmt.Errorf("threshold and amount must be positive when auto-recharge is enabled")
+	}
+	user, err := UserGetByID(id)
+	if err != nil {
+		if dbErr := db.GetDB().First(&user, id).Error; dbErr != nil {
+			return err
+		}
+	}
+	if err := db.GetDB().Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
+		"auto_recharge_enabled":   enabled,
+		"auto_recharge_threshold": threshold,
+		"auto_recharge_amount":    amount,
+	}).Error; err != nil {
+		return err
+	}
+	user.AutoRechargeEnabled = enabled
+	user.AutoRechargeThreshold = threshold
+	user.AutoRechargeAmount = amount
+	userCache.Set(int(id), user)
+	return nil
+}

@@ -28,6 +28,7 @@ import {
     type APIKeyUsageReport,
 } from '@/api/apikey';
 import { useGroupList } from '@/api/group';
+import { useOrgList } from '@/api/org';
 import { maskAPIKey, toAPIKeyCreatePayload, toAPIKeyUpdatePayload, type APIKeyFormState } from '@/lib/apikey';
 import { useStatsAPIKey } from '@/api/stats';
 import { cn } from '@/lib/utils';
@@ -83,6 +84,7 @@ interface APIKeyFormProps {
 function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKeyFormProps) {
     const t = useTranslations('setting');
     const { data: groups = [] } = useGroupList();
+    const { data: orgs = [] } = useOrgList();
 
     const [form, setForm] = useState<APIKeyFormData>(() => ({
         name: apiKey?.name ?? '',
@@ -101,6 +103,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
         rpm: apiKey?.rpm ?? 0,
         tpm: apiKey?.tpm ?? 0,
         concurrent: apiKey?.concurrent ?? 0,
+        org_id: apiKey?.org_id ?? 0,
     }));
     const [allowedIPsInput, setAllowedIPsInput] = useState(() => (apiKey?.allowed_ips ?? []).join(', '));
     const [modelMappingInput, setModelMappingInput] = useState(() =>
@@ -211,8 +214,26 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                     </code>
                 </div>
             ) : (
-                <div className="rounded-xl border border-border/50 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                    {t('apiKey.form.valueHint')}
+                <div className="space-y-2">
+                    <div className="rounded-xl border border-border/50 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                        {t('apiKey.form.valueHint')}
+                    </div>
+                    {orgs.length > 0 && (
+                        <label className="grid gap-1 text-xs text-muted-foreground">
+                            {t('apiKey.form.organization')}
+                            <select
+                                className="h-9 rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+                                value={form.org_id ?? 0}
+                                onChange={(e) => updateForm({ org_id: Number(e.target.value) })}
+                                disabled={isPending}
+                            >
+                                <option value={0}>{t('apiKey.form.personalAccount')}</option>
+                                {orgs.map((o) => (
+                                    <option key={o.id} value={o.id}>{o.name}</option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
                 </div>
             )}
 

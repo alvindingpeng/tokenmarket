@@ -13,6 +13,7 @@ import { useSiteConfig, DEFAULT_SITE_NAME } from "@/api/site"
 import { SiteBanners } from "@/components/site-banners"
 import Logo from "@/components/modules/logo"
 import { TurnstileWidget } from "@/components/turnstile-widget"
+import { oauthProvidersQueryOptions } from "@/api/oauth"
 import { ArrowLeft, KeyRound, Store, User } from "lucide-react"
 import {
   Tabs,
@@ -57,7 +58,16 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
 
   // 注册开关由后端决定: 默认关闭, 管理员开启后登录页才出现注册入口。
   const { data: registerConfig } = useQuery(registerConfigQueryOptions)
+  const { data: oauthProviders = [] } = useQuery(oauthProvidersQueryOptions)
   const turnstileActive = Boolean(registerConfig?.turnstile_enabled && registerConfig?.turnstile_site_key)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const oauthErr = new URLSearchParams(window.location.search).get('oauth_error')
+    if (oauthErr) {
+      setError(oauthErr)
+    }
+  }, [])
 
   useEffect(() => {
     if (!autoSwitchedRef.current && inviteCode.trim() && registerConfig?.user_enabled) {
@@ -508,6 +518,30 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
               >
                 {t('forgotPassword')}
               </button>
+            )}
+            {mode === 'user' && oauthProviders.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <div className="h-px flex-1 bg-border" />
+                  <span>{t('oauth.divider')}</span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {oauthProviders.map((provider) => (
+                    <Button
+                      key={provider.id}
+                      type="button"
+                      variant="outline"
+                      className="w-full text-xs"
+                      onClick={() => {
+                        window.location.href = `./api/v1/oauth/${encodeURIComponent(provider.id)}/start`
+                      }}
+                    >
+                      {t('oauth.continueWith', { provider: provider.name })}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             )}
           </form>
         </Tabs>

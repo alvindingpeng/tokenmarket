@@ -18,6 +18,9 @@ type QuotaPackPlan struct {
 	DurationDays  int       `json:"duration_days" gorm:"not null;default:30"`
 	DailyLimit    float64   `json:"daily_limit" gorm:"type:decimal(18,6);not null;default:0"`
 	AllowedModels []string  `json:"allowed_models" gorm:"serializer:json"`
+	DiscountRatio float64   `json:"discount_ratio" gorm:"type:decimal(6,4);not null;default:1"`
+	GrantTier     string    `json:"grant_tier" gorm:"size:32;not null;default:''"`
+	AutoRenew     bool      `json:"auto_renew" gorm:"not null;default:false"`
 	Enabled       bool      `json:"enabled" gorm:"not null;default:true"`
 	SortOrder     int       `json:"sort_order" gorm:"not null;default:0"`
 	CreatedAt     time.Time `json:"created_at"`

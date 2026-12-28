@@ -32,6 +32,7 @@ const (
 	passthroughKindEmbedding passthroughEndpointKind = iota + 1
 	passthroughKindAudioSpeech
 	passthroughKindAudioTranscription
+	passthroughKindRerank
 )
 
 // ForwardEmbedding handles POST /v1/embeddings with group routing, failover, rate limiting, and billing.
@@ -49,8 +50,13 @@ func ForwardAudioTranscription() gin.HandlerFunc {
 	return handlePassthroughEndpoint(passthroughKindAudioTranscription)
 }
 
+// ForwardRerank handles POST /v1/rerank with group routing, failover, rate limiting, and billing.
+func ForwardRerank() gin.HandlerFunc {
+	return handlePassthroughEndpoint(passthroughKindRerank)
+}
+
 func (k passthroughEndpointKind) protocol() model.Protocol {
-	if k == passthroughKindEmbedding {
+	if k == passthroughKindEmbedding || k == passthroughKindRerank {
 		return model.ProtocolOpenAIEmbedding
 	}
 	return model.ProtocolOpenAIAudio
@@ -63,6 +69,8 @@ func (k passthroughEndpointKind) channelPath(ch model.Channel) string {
 			return ch.OpenAIEmbeddingPath
 		}
 		return "/v1/embeddings"
+	case passthroughKindRerank:
+		return "/v1/rerank"
 	case passthroughKindAudioSpeech:
 		if strings.TrimSpace(ch.OpenAIAudioSpeechPath) != "" {
 			return ch.OpenAIAudioSpeechPath
@@ -175,6 +183,8 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 		clientIP := c.ClientIP()
 		clientCountry := geo.HeaderCountry(c.GetHeader, len(conf.AppConfig.Server.TrustedProxies) > 0)
 		request := newRequestState(c.Request.Context(), modelName, "", group.ID, wantProtocol, bodyForLog, c.GetInt("api_key_id"), keyUserID, clientIP, clientCountry, group.RelayConfig.RequestTimeoutSeconds)
+		request.orgID = uint(c.GetInt("api_key_org_id"))
+		request.discountRatio = c.GetFloat64("batch_discount_ratio")
 		request.setRateScopes(userScopes, userDecision.Reservation)
 		ctx := request.requestCtx
 
@@ -399,6 +409,9 @@ func handlePassthroughEndpoint(kind passthroughEndpointKind) gin.HandlerFunc {
 				}
 				request.finishRound("", "success")
 				request.markSucceeded(logResp, usage)
+				c.Header("X-Request-Id", fmt.Sprintf("%d", request.ID))
+				c.Header("X-Switchyard-Channel", channel.Name)
+				c.Header("X-Switchyard-Model", grant.ChannelModel.Name)
 				c.Data(resp.StatusCode, contentType, respBody)
 				return
 			}

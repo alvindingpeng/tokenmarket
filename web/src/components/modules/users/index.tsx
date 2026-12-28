@@ -252,6 +252,7 @@ function EditUserDialogContent({ user }: { user: UserView }) {
     const [email, setEmail] = useState('');
     // 余额按绝对值调整; 与原值一致时不下发, 避免产生无意义的审计记录。
     const [balance, setBalance] = useState(String(user.balance));
+    const [creditLimit, setCreditLimit] = useState(String(user.credit_limit ?? 0));
     // 空串表示"保持原等级": 存量账号的 tier 可能是空串(未设置), 编辑时不该被强行改成一档。
     const [tier, setTier] = useState<UserTier | ''>(isUserTier(user.tier) ? user.tier : '');
 
@@ -266,7 +267,7 @@ function EditUserDialogContent({ user }: { user: UserView }) {
             toast.error(t('toast.passwordTooShort'));
             return;
         }
-        const request = buildUpdateUserRequest({ user, username, email, password, role, status, balance, tier });
+        const request = buildUpdateUserRequest({ user, username, email, password, role, status, balance, creditLimit, tier });
 
         updateUser.mutate(request, {
             onSuccess: () => {
@@ -325,6 +326,18 @@ function EditUserDialogContent({ user }: { user: UserView }) {
                             className="rounded-xl"
                         />
                         <p className="text-xs text-muted-foreground">{t('form.balanceHint')}</p>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor={'user-edit-credit-' + user.id}>{t('form.creditLimit')}</Label>
+                        <Input
+                            id={'user-edit-credit-' + user.id}
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={creditLimit}
+                            onChange={(e) => setCreditLimit(e.target.value)}
+                            className="rounded-xl"
+                        />
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-2">

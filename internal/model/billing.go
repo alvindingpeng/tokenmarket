@@ -11,6 +11,7 @@ type BillingRecord struct {
 	// 复合索引 (user_id, created_at) 服务用户统计的按时间范围聚合(user_stats), 让范围过滤在索引内完成;
 	// 单列索引保留供按 user_id 的全量查询。本次只优化用户调用分析, 暂不新增 owner 复合索引。
 	UserID     uint   `json:"user_id" gorm:"index;index:idx_billing_records_user_created,priority:1"` // 付费方: API Key 归属用户。
+	OrgID      uint   `json:"org_id,omitempty" gorm:"index;not null;default:0"`                       // 归属组织 ID; 非 0 时从组织账户扣费。
 	APIKeyID   int    `json:"api_key_id" gorm:"index:idx_billing_records_apikey_created,priority:1"`
 	GroupID    int    `json:"group_id"`
 	GroupModel string `json:"group_model"`                                                            // 客户端模型名, 即分组名。
@@ -57,6 +58,7 @@ type BillingRecord struct {
 type BalanceReservation struct {
 	ID             uint64     `json:"id" gorm:"primaryKey"`
 	UserID         uint       `json:"user_id" gorm:"index"`
+	OrgID          uint       `json:"org_id,omitempty" gorm:"index;not null;default:0"`
 	RequestID      uint64     `json:"request_id" gorm:"index"`
 	Amount         float64    `json:"amount" gorm:"type:decimal(18,6)"`
 	PackID         uint64     `json:"pack_id,omitempty" gorm:"default:0"`

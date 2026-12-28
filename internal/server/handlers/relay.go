@@ -61,5 +61,45 @@ func init() {
 		AddRoute(
 			router.NewRoute("/moderations", http.MethodPost).
 				Handle(relay.ForwardModeration()),
+		).
+		AddRoute(
+			router.NewRoute("/rerank", http.MethodPost).
+				Handle(relay.ForwardRerank()),
+		).
+		AddRoute(
+			router.NewRoute("/files", http.MethodPost).
+				Handle(relay.UploadRelayFile()),
+		).
+		AddRoute(
+			router.NewRoute("/files", http.MethodGet).
+				Handle(relay.ListRelayFiles()),
+		).
+		AddRoute(
+			router.NewRoute("/files/:id", http.MethodGet).
+				Handle(relay.GetRelayFile()),
+		).
+		AddRoute(
+			router.NewRoute("/files/:id/content", http.MethodGet).
+				Handle(relay.GetRelayFileContent()),
+		).
+		AddRoute(
+			router.NewRoute("/files/:id", http.MethodDelete).
+				Handle(relay.DeleteRelayFile()),
+		).
+		AddRoute(
+			router.NewRoute("/batches", http.MethodPost).
+				Handle(relay.CreateRelayBatch()),
+		).
+		AddRoute(
+			router.NewRoute("/batches", http.MethodGet).
+				Handle(relay.ListRelayBatches()),
+		).
+		AddRoute(
+			router.NewRoute("/batches/:id", http.MethodGet).
+				Handle(relay.GetRelayBatch()),
+		).
+		AddRoute(
+			router.NewRoute("/batches/:id/cancel", http.MethodPost).
+				Handle(relay.CancelRelayBatch()),
 		)
 }

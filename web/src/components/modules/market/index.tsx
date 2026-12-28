@@ -15,6 +15,7 @@ import {
 import { MarketItem } from './Item';
 import { useMarketFavorites, useToggleMarketFavorite } from '@/api/marketFavorite';
 import { CompareBar, MAX_COMPARE } from './ModelCompare';
+import { LeaderboardView } from './LeaderboardView';
 import { brandLabel, type MarketTranslate } from './labels';
 
 // MarketActions 向稳定顶栏提供广场的搜索、排序、形态筛选、品牌多选和布局切换。
@@ -164,6 +165,7 @@ export function Market() {
     // 只看收藏: 本地开关, 不进服务端查询 —— 收藏集合本身很小(一个用户几十条),
     // 让服务端多一个 favorites_only 参数只为过滤这点数据, 反而多一处需要同步的口径。
     const [onlyFavorites, setOnlyFavorites] = useState(false);
+    const [viewMode, setViewMode] = useState<'models' | 'leaderboard'>('models');
 
     // 收藏集合的 useMemo 必须在下面那个提前 return **之前**: hook 的调用顺序不能因渲染分支
     // 而改变(出错时少调一个, 恢复后再多调一个, React 会直接崩, 不是"偶尔少算一次"的问题)。
@@ -193,7 +195,32 @@ export function Market() {
         <div className="flex h-full min-h-0 flex-col gap-3">
             {/* 概览行定住不滚: 往下翻时还能看见本次结果的模型/挂牌条数。 */}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{t('summary', { models: models.length, channels: countChannels(models) })}</span>
+                <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('models')}
+                            className={cn(
+                                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                viewMode === 'models' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            {t('view.models')}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('leaderboard')}
+                            className={cn(
+                                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                viewMode === 'leaderboard' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            {t('view.leaderboard')}
+                        </button>
+                    </div>
+                    {viewMode === 'models' && <span>{t('summary', { models: models.length, channels: countChannels(models) })}</span>}
+                </div>
+                {viewMode === 'models' && (
                 <div className="flex items-center gap-3">
                     <label className="flex cursor-pointer items-center gap-1.5">
                         <input
@@ -208,7 +235,14 @@ export function Market() {
                     </label>
                     <span>{t('refreshNote')}</span>
                 </div>
+                )}
             </div>
+            {viewMode === 'leaderboard' ? (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                    <LeaderboardView />
+                </div>
+            ) : (
+            <>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pr-1 md:pb-4">
                 {/* 空态要分清"筛完没有"和"本来就没有": 只看收藏时给一句可操作的话, 否则用户会以为页面坏了。 */}
                 {models.length === 0 ? (
@@ -235,6 +269,8 @@ export function Market() {
                 )}
             </div>
             <CompareBar models={models} selected={selected} onToggle={toggle} onClear={() => setSelected([])} />
+            </>
+            )}
         </div>
     );
 }

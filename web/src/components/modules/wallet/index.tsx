@@ -39,6 +39,7 @@ import { BalanceAlertSettings } from './BalanceAlertSettings';
 import { BalanceAlertHistory } from './BalanceAlertHistory';
 import { MyBudgetsCard } from './MyBudgetsCard';
 import { QuotaPacksCard } from './QuotaPacksCard';
+import { EnterpriseBillingCard } from './EnterpriseBillingCard';
 import { ReferralCard } from './ReferralCard';
 import { amountWithPoolCurrency, poolCurrencyOf } from './poolCurrency';
 
@@ -686,6 +687,7 @@ export default function Wallet() {
 
             <MyBudgetsCard />
             <QuotaPacksCard />
+            <EnterpriseBillingCard />
             <ReferralCard />
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">

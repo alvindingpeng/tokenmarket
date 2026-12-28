@@ -138,6 +138,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			return
 		}
 
+		// 解析客户端级回退链 `models` 与供应商偏好 `provider` 并剥离，避免严校验上游拒收未知字段。
+		var routingHints ClientRoutingHints
+		if !isMultipart && !isMediaProtocol(requestProtocol) {
+			routingHints = ParseClientRoutingHints(raw.Body)
+			raw.Body = routingHints.CleanBody
+		}
+
 		// API Key 模型名映射(兼容写死模型名的客户端如 Cursor / Claude Code)。
 		origModel := metadata.Model
 		if rawMap, ok := c.Get("model_mapping"); ok {
@@ -153,25 +160,64 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 		}
 
-		// API Key 限定了模型范围时只放行范围内的模型, 为空表示不限制。
-		if allowed, ok := c.Get("supported_models"); ok {
-			if names, _ := allowed.([]string); len(names) > 0 && !slices.Contains(names, metadata.Model) && !slices.Contains(names, origModel) {
-				rejectRequest(c, inbound, errors.New("model not supported by this api key"))
-				return
+		// 构建候选模型回退链: 先主模型，再 `models` 中声明的备用模型。
+		candidateModels := []string{metadata.Model}
+		for _, fb := range routingHints.FallbackModels {
+			if fb != "" && !slices.Contains(candidateModels, fb) {
+				candidateModels = append(candidateModels, fb)
 			}
 		}
 
-		// 客户端请求的模型名称即分组名称; 分组按 API Key 归属者的命名空间解析(分组名跨用户可重名),
-		// 分组不存在说明模型名错误或不属于该用户, 等待也不会出现该分组。
-		// 分组主键随请求状态一并登记, 界面由此可直接按主键取分组而不必按名称回查。
 		keyUserID := uint(c.GetInt("api_key_user_id"))
-		// Match the client group name before routing rewrites and any reservation.
-		if policy, ok := op.UserTierLimitsForUser(keyUserID); ok && len(policy.AllowedModels) > 0 && !slices.Contains(policy.AllowedModels, metadata.Model) {
+		allowedModels, _ := c.Get("supported_models")
+		allowedList, _ := allowedModels.([]string)
+		tierPolicy, hasTierPolicy := op.UserTierLimitsForUser(keyUserID)
+
+		// API Key 限定了模型范围时只放行范围内的模型, 为空表示不限制。
+		if len(allowedList) > 0 && !slices.Contains(allowedList, metadata.Model) && !slices.Contains(allowedList, origModel) {
+			rejectRequest(c, inbound, errors.New("model not supported by this api key"))
+			return
+		}
+		if hasTierPolicy && len(tierPolicy.AllowedModels) > 0 && !slices.Contains(tierPolicy.AllowedModels, metadata.Model) {
 			rejectRequest(c, inbound, errors.New("model not supported by this user tier"))
 			return
 		}
-		group, err := op.GroupGetByName(metadata.Model, keyUserID)
-		if err != nil {
+
+		var group model.Group
+		var groupErr error
+		for i, candModel := range candidateModels {
+			if i > 0 {
+				if len(allowedList) > 0 && !slices.Contains(allowedList, candModel) {
+					continue
+				}
+				if hasTierPolicy && len(tierPolicy.AllowedModels) > 0 && !slices.Contains(tierPolicy.AllowedModels, candModel) {
+					continue
+				}
+			}
+			candGroup, gErr := op.GroupGetByName(candModel, keyUserID)
+			if gErr != nil {
+				if i == 0 {
+					groupErr = gErr
+				}
+				continue
+			}
+			candGroup = applyClientProviderPref(candGroup, routingHints.Provider)
+			if len(candGroup.Items) == 0 && i+1 < len(candidateModels) {
+				continue
+			}
+			group = candGroup
+			groupErr = nil
+			if i > 0 {
+				metadata.Model = candModel
+				if !isMultipart {
+					if updatedBody, sErr := sjson.SetBytes(raw.Body, "model", candModel); sErr == nil {
+						raw.Body = updatedBody
+					}
+				}
+			}
+			break
+		}
+		if groupErr != nil || group.ID == 0 {
 			rejectRequest(c, inbound, errors.New("model not found"))
 			return
 		}
@@ -226,6 +272,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		// 国家码只采信可信反代注入的头: 无边缘接入时这些头可被任意伪造, 采信等于把统计口径交给调用方。
 		clientCountry := geo.HeaderCountry(c.GetHeader, len(conf.AppConfig.Server.TrustedProxies) > 0)
 		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, bodyForLog, c.GetInt("api_key_id"), keyUserID, clientIP, clientCountry, group.RelayConfig.RequestTimeoutSeconds)
+		request.orgID = uint(c.GetInt("api_key_org_id"))
+		request.discountRatio = c.GetFloat64("batch_discount_ratio")
 		if !isMediaProtocol(requestProtocol) && !isMultipart {
 			request.setEstimatedInputTokens(EstimateRequestInputTokens(raw.Body))
 		}
@@ -1418,6 +1466,10 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			for key, values := range result.header {
 				c.Writer.Header()[key] = values
 			}
+			// 统一返回可观测响应头，方便客户端追踪请求 ID 与实际命中的渠道/模型。
+			c.Header("X-Request-Id", strconv.FormatUint(request.ID, 10))
+			c.Header("X-Switchyard-Channel", channel.Name)
+			c.Header("X-Switchyard-Model", channelModel.Name)
 
 			// 非流式响应已经完整取得, 提交后一次写给客户端。
 			if !metadata.Streaming {
@@ -1734,7 +1786,7 @@ func reserveBalance(request *RequestState, group model.Group) error {
 		return fmt.Errorf("failed to check budget: %w", err)
 	}
 
-	reservationID, err := op.BillingReserveForModel(request.UserID, request.ID, estimate, request.Model)
+	reservationID, err := op.BillingReserveForModelOrg(request.UserID, request.orgID, request.ID, estimate, request.Model)
 	if err != nil {
 		return err
 	}

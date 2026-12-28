@@ -48,6 +48,11 @@ func BillingReserve(userID uint, requestID uint64, estimate float64) (uint64, er
 
 // BillingReserveForModel 优先从有效额度包预扣，未覆盖部分再从钱包余额冻结。
 func BillingReserveForModel(userID uint, requestID uint64, estimate float64, groupModel string) (uint64, error) {
+	return BillingReserveForModelOrg(userID, 0, requestID, estimate, groupModel)
+}
+
+// BillingReserveForModelOrg 预扣估算费用: orgID > 0 时从组织共享账户冻结(含授信额度); 否则从个人账户冻结(优先额度包, 再钱包余额+授信额度)。
+func BillingReserveForModelOrg(userID, orgID uint, requestID uint64, estimate float64, groupModel string) (uint64, error) {
 	if math.IsNaN(estimate) || math.IsInf(estimate, 0) {
 		return 0, fmt.Errorf("reservation estimate must be finite")
 	}
@@ -63,6 +68,33 @@ func BillingReserveForModel(userID uint, requestID uint64, estimate float64, gro
 		if err := db.AcquireWriteLock(tx); err != nil {
 			return err
 		}
+		if orgID > 0 {
+			required := estimate + minBalance
+			result := tx.Exec(
+				"UPDATE organizations SET frozen = frozen + ? WHERE id = ? AND enabled = ? AND balance + credit_limit - frozen >= ?",
+				estimate, orgID, true, required,
+			)
+			if result.Error != nil {
+				return fmt.Errorf("failed to reserve organization balance: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return errInsufficientBalance
+			}
+			expires := time.Now().Add(BillingLeaseDuration)
+			reservation := model.BalanceReservation{
+				UserID:         userID,
+				OrgID:          orgID,
+				RequestID:      requestID,
+				Amount:         estimate,
+				CreatedAt:      time.Now(),
+				LeaseExpiresAt: &expires,
+			}
+			if err := tx.Create(&reservation).Error; err != nil {
+				return fmt.Errorf("failed to create reservation: %w", err)
+			}
+			reservationID = reservation.ID
+			return nil
+		}
 		packID, packHeld, packErr := packReserveTx(tx, userID, groupModel, estimate)
 		if packErr != nil {
 			return fmt.Errorf("failed to reserve quota pack: %w", packErr)
@@ -71,7 +103,7 @@ func BillingReserveForModel(userID uint, requestID uint64, estimate float64, gro
 		if walletHold > 0 || packHeld == 0 {
 			required := walletHold + minBalance
 			result := tx.Exec(
-				"UPDATE users SET frozen = frozen + ? WHERE id = ? AND balance - frozen >= ?",
+				"UPDATE users SET frozen = frozen + ? WHERE id = ? AND balance + credit_limit - frozen >= ?",
 				walletHold, userID, required,
 			)
 			if result.Error != nil {
@@ -108,12 +140,14 @@ func BillingReserveForModel(userID uint, requestID uint64, estimate float64, gro
 	if err != nil {
 		// 撞墙时刻是用户第一次"感知"到余额不足的时机: 结算侧的提前预警覆盖不到
 		// "本来就不够、一次都没结算过"的账号, 所以预扣失败这里必须也报一次。
-		if errors.Is(err, errInsufficientBalance) {
+		if errors.Is(err, errInsufficientBalance) && orgID == 0 {
 			maybeRaiseLowBalanceAlert(context.Background(), userID, estimate)
 		}
 		return 0, err
 	}
-	UserTouchBalance(userID)
+	if orgID == 0 {
+		UserTouchBalance(userID)
+	}
 	return reservationID, nil
 }
 
@@ -158,25 +192,41 @@ func billingSettleApply(ctx context.Context, reservationID uint64, record *model
 			return err
 		}
 		reserveAmount = reservation.Amount
-		packActual, packErr := packSettleTx(tx, reservation.PackID, reservation.PackAmount, record.UserCost)
-		if packErr != nil {
-			return fmt.Errorf("failed to settle quota pack: %w", packErr)
-		}
-		record.PackDeducted = packActual
-		walletActual := max(0, record.UserCost-packActual)
-		// 解冻预估 + 扣实际支出: 同一原子更新, 余额不足时允许扣成 min_balance 之上不再检查 ——
-		// 预扣时已保证 balance - frozen >= estimate, 而实际支出按真实用量结算, 一般不超过预估。
-		charge := tx.Exec(
-			"UPDATE users SET frozen = frozen - ?, balance = balance - ?, total_spent = total_spent + ? WHERE id = ?",
-			reservation.Amount, walletActual, record.UserCost, record.UserID,
-		)
-		if charge.Error != nil {
-			return fmt.Errorf("failed to charge user: %w", charge.Error)
-		}
-		// RowsAffected 先验再记账: 用户行不存在必须整笔回滚, 不留"账单在、钱没动"的幽灵账。
-		// 只在确有金额变动时校验: MySQL 按"值是否变化"计行数, 全零空更新会报 0 行但用户行还在。
-		if (reservation.Amount != 0 || walletActual != 0 || record.UserCost != 0) && charge.RowsAffected != 1 {
-			return fmt.Errorf("failed to charge user: user %d not found", record.UserID)
+		record.OrgID = reservation.OrgID
+		var walletActual float64
+		if reservation.OrgID > 0 {
+			walletActual = max(0, record.UserCost)
+			charge := tx.Exec(
+				"UPDATE organizations SET frozen = frozen - ?, balance = balance - ?, total_spent = total_spent + ? WHERE id = ?",
+				reservation.Amount, walletActual, record.UserCost, reservation.OrgID,
+			)
+			if charge.Error != nil {
+				return fmt.Errorf("failed to charge organization: %w", charge.Error)
+			}
+			if (reservation.Amount != 0 || walletActual != 0 || record.UserCost != 0) && charge.RowsAffected != 1 {
+				return fmt.Errorf("failed to charge organization: org %d not found", reservation.OrgID)
+			}
+		} else {
+			packActual, packErr := packSettleTx(tx, reservation.PackID, reservation.PackAmount, record.UserCost)
+			if packErr != nil {
+				return fmt.Errorf("failed to settle quota pack: %w", packErr)
+			}
+			record.PackDeducted = packActual
+			walletActual = max(0, record.UserCost-packActual)
+			// 解冻预估 + 扣实际支出: 同一原子更新, 余额不足时允许扣成 min_balance 之上不再检查 ——
+			// 预扣时已保证 balance + credit_limit - frozen >= estimate, 而实际支出按真实用量结算, 一般不超过预估。
+			charge := tx.Exec(
+				"UPDATE users SET frozen = frozen - ?, balance = balance - ?, total_spent = total_spent + ? WHERE id = ?",
+				reservation.Amount, walletActual, record.UserCost, record.UserID,
+			)
+			if charge.Error != nil {
+				return fmt.Errorf("failed to charge user: %w", charge.Error)
+			}
+			// RowsAffected 先验再记账: 用户行不存在必须整笔回滚, 不留"账单在、钱没动"的幽灵账。
+			// 只在确有金额变动时校验: MySQL 按"值是否变化"计行数, 全零空更新会报 0 行但用户行还在。
+			if (reservation.Amount != 0 || walletActual != 0 || record.UserCost != 0) && charge.RowsAffected != 1 {
+				return fmt.Errorf("failed to charge user: user %d not found", record.UserID)
+			}
 		}
 		// 发布者收入按供货价计入; 渠道归属 admin 时同样计入其累计(平台口径)。
 		if record.OwnerRevenue != 0 {
@@ -197,6 +247,9 @@ func billingSettleApply(ctx context.Context, reservationID uint64, record *model
 		// 新账目落库后失效 max_cost 兜底聚合缓存, 让下一次判定立即看到新结算额
 		// (否则 TTL 窗口内兜底还停在旧值, 判定只靠内存增量)。
 		apiKeyCostAggInvalidate(record.APIKeyID)
+		if reservation.OrgID > 0 {
+			return nil
+		}
 		// 结算流水: 净变动 = 解冻的预估 - 实际钱包扣款, 冻结额回到预扣前。
 		return ledgerRecord(tx, model.BillingLedger{
 			UserID:       record.UserID,
@@ -216,16 +269,20 @@ func billingSettleApply(ctx context.Context, reservationID uint64, record *model
 	if err != nil {
 		return err
 	}
-	UserTouchBalance(record.UserID)
 	UserTouchBalance(record.OwnerID)
+	if record.OrgID > 0 {
+		return nil
+	}
+	UserTouchBalance(record.UserID)
 	// 结算扣款后按同一笔预估测算下一单是否够付: 这是能提前告知本人的唯一时机, 过了这一笔就只能靠请求报错。
 	maybeRaiseLowBalanceAlert(context.Background(), record.UserID, reserveAmount)
 	// 用户自定义阈值预警: 与管理员侧的 low_balance 告警互补 —— 管理员关心全局,
 	// 用户关心自己设的那条线。检查失败不影响结算结果(余额已经动完了)。
 	if user, uerr := UserGetByID(record.UserID); uerr == nil {
-		if _, err := BalanceAlertCheck(context.Background(), record.UserID, user.Balance-user.Frozen); err != nil {
+		if _, err := BalanceAlertCheck(context.Background(), record.UserID, user.Balance+user.CreditLimit-user.Frozen); err != nil {
 			log.Warnf("balance alert failed: user=%d err=%v", record.UserID, err)
 		}
+		CheckAutoRechargeAsync(record.UserID)
 	}
 	return nil
 }
@@ -241,7 +298,7 @@ func maybeRaiseLowBalanceAlert(ctx context.Context, userID uint, estimate float6
 	if err != nil {
 		return
 	}
-	available := user.Balance - user.Frozen
+	available := user.Balance + user.CreditLimit - user.Frozen
 	if available >= threshold+estimate {
 		return
 	}
@@ -303,6 +360,14 @@ func billingRelease(reservationID uint64, staleCutoff *time.Time) error {
 		if intents > 0 {
 			return ErrSettlementIntentPending
 		}
+		if reservation.OrgID > 0 {
+			unfreeze := tx.Exec("UPDATE organizations SET frozen = frozen - ? WHERE id = ?", reservation.Amount, reservation.OrgID)
+			if unfreeze.Error != nil {
+				return fmt.Errorf("failed to unfreeze org balance: %w", unfreeze.Error)
+			}
+			released = true
+			return nil
+		}
 		if err := packReleaseTx(tx, reservation.PackID, reservation.PackAmount); err != nil {
 			return fmt.Errorf("failed to release quota pack: %w", err)
 		}
@@ -336,10 +401,44 @@ func billingRelease(reservationID uint64, staleCutoff *time.Time) error {
 	if err != nil {
 		return err
 	}
-	if released {
+	if released && reservation.OrgID == 0 {
 		UserTouchBalance(reservation.UserID)
 	}
 	return nil
+}
+
+// CheckAutoRechargeAsync checks if a user's available balance fell below their configured auto-recharge threshold
+// and sends a deduplicated notification (1h cooldown) prompting/triggering recharge.
+func CheckAutoRechargeAsync(userID uint) {
+	if userID == 0 {
+		return
+	}
+	go func() {
+		user, err := UserGetByID(userID)
+		if err != nil || !user.AutoRechargeEnabled || user.AutoRechargeThreshold <= 0 || user.AutoRechargeAmount <= 0 {
+			return
+		}
+		available := user.Balance - user.Frozen
+		if available >= user.AutoRechargeThreshold {
+			return
+		}
+		now := time.Now().Unix()
+		if user.AutoRechargeLastAt > 0 && now-user.AutoRechargeLastAt < 3600 {
+			return
+		}
+		_ = db.GetDB().Model(&model.User{}).Where("id = ?", userID).Update("auto_recharge_last_at", now).Error
+		user.AutoRechargeLastAt = now
+		userCache.Set(int(userID), user)
+		_, _ = NotificationCreateDedup(
+			context.Background(),
+			userID,
+			model.NotificationTypeBalanceLow,
+			"自动充值提醒",
+			fmt.Sprintf("您的可用余额 (%.2f %s) 已低于自动充值阈值 (%.2f %s)，建议自动充值 %.2f %s。", available, model.LedgerCurrency, user.AutoRechargeThreshold, model.LedgerCurrency, user.AutoRechargeAmount, model.LedgerCurrency),
+			"/wallet",
+			0,
+		)
+	}()
 }
 
 // billingRecordMatches 校验结算明细与预扣记录的归属一致: 冻结额从预扣行的用户解冻,

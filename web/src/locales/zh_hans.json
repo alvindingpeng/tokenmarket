@@ -65,7 +65,11 @@
     "trustDeviceHint": "本机在凭证过期前免输动态码",
     "inviteCode": "邀请码（可选）",
     "inviteCodePlaceholder": "若有好友邀请码可在此填写",
-    "inviteCodeHint": "通过邀请链接进入会自动填入，注册后双方可享奖励政策。"
+    "inviteCodeHint": "通过邀请链接进入会自动填入，注册后双方可享奖励政策。",
+    "oauth": {
+      "divider": "或使用第三方登录",
+      "continueWith": "使用 {provider} 登录"
+    }
   },
   "apiKeyDashboard": {
     "error": "加载数据失败",
@@ -368,7 +372,9 @@
         "advanced": "高级安全与限流",
         "allowedIPs": "IP 白名单（支持 CIDR，逗号或换行分隔）",
         "modelMapping": "模型名映射（每行 客户端名=内部分组名）",
-        "concurrent": "并发上限"
+        "concurrent": "并发上限",
+        "organization": "归属组织（可选）",
+        "personalAccount": "个人账户"
       },
       "stats": {
         "breakerReset": "已解除 {name} 的熔断",
@@ -790,7 +796,9 @@
       "grantUserId": "用户 ID",
       "grantSubmit": "手动赠送",
       "granted": "已发放给用户",
-      "grantFailed": "赠送失败"
+      "grantFailed": "赠送失败",
+      "discountRatio": "订阅折扣倍率 (0.01-1)",
+      "grantTier": "购买后升级等级（可选）"
     },
     "security": {
       "title": "安全与风控",
@@ -801,7 +809,8 @@
       "tabs": {
         "guard": "内容安全",
         "antispam": "注册防刷",
-        "anomaly": "异常与兜底"
+        "anomaly": "异常与兜底",
+        "oauth": "SSO 登录"
       },
       "guard": {
         "enabled": "启用内容安全网关",
@@ -847,6 +856,14 @@
         "autoFreeze": "命中异常时自动冻结 API Key",
         "usageEstimate": "上游缺用量时启用本地估算计费",
         "usageEstimateHint": "当成功请求或有输出的中断流未返回 usage 时，按本地估算计费并在日志标记为估算。"
+      },
+      "oauth": {
+        "saved": "已保存",
+        "callbackBase": "回调基础 URL（留空自动跟随当前域名）",
+        "secretConfigured": "已配置（留空保持不变）",
+        "oidcTitle": "企业 OIDC SSO",
+        "oidcNamePlaceholder": "按钮显示名称（如 企业飞书 / Okta）",
+        "autoOrgDomains": "允许自动加入组织的邮箱域名（逗号分隔，如 company.com）"
       }
     }
   },
@@ -1196,6 +1213,30 @@
       "empty": "收藏里还没有模型 —— 点卡片上的星标即可加入",
       "add": "把 {name} 加入收藏",
       "remove": "把 {name} 移出收藏"
+    },
+    "view": {
+      "models": "模型广场",
+      "leaderboard": "公开榜单"
+    },
+    "leaderboard": {
+      "searchPlaceholder": "搜索模型或厂商…",
+      "sortRequests": "按调用量",
+      "sortPrice": "按价格",
+      "sortLatency": "按延迟",
+      "sortUptime": "按可用率",
+      "colModel": "模型 / 渠道数",
+      "colPrice": "输入 / 输出单价",
+      "colLatency": "平均延迟",
+      "colUptime": "7日可用率",
+      "colRequests": "样本数",
+      "colAction": "接入",
+      "quickSetup": "一键配置",
+      "online": "可用",
+      "offline": "不可用",
+      "setupTitle": "接入 {model}",
+      "copy": "复制",
+      "copied": "已复制到剪贴板",
+      "copyFailed": "复制失败"
     }
   },
   "model": {
@@ -2563,7 +2604,8 @@
       "save": "保存",
       "saving": "保存中...",
       "balance": "余额",
-      "balanceHint": "按绝对值直接调整;与原值一致则不改动。"
+      "balanceHint": "按绝对值直接调整;与原值一致则不改动。",
+      "creditLimit": "后付费授信额度（USD）"
     },
     "action": {
       "edit": "编辑",
@@ -3706,6 +3748,23 @@
       "buy": "立即购买",
       "purchaseSuccess": "购买成功，已优先启用该额度包",
       "purchaseFailed": "购买失败"
+    },
+    "enterprise": {
+      "autoRechargeTitle": "自动充值提醒",
+      "autoRechargeEnable": "余额低于阈值时提醒充值",
+      "threshold": "触发阈值（USD）",
+      "amount": "建议充值金额（USD）",
+      "saveBtn": "保存设置",
+      "saved": "已保存自动充值设置",
+      "saveFailed": "保存失败",
+      "creditLimit": "授信额度 ${amount}",
+      "invoiceTitle": "电子对账单 / 发票",
+      "invoiceDesc": "按月生成可打印对账单（支持保存为 PDF）或导出 CSV 明细。",
+      "month": "账单月份",
+      "account": "账单账户",
+      "personal": "个人账户",
+      "printInvoice": "查看 / 打印 PDF",
+      "exportCsv": "导出 CSV"
     }
   },
   "redemption": {
@@ -4370,5 +4429,30 @@
       "duration": "耗时",
       "tokens": "输入 {in} / 输出 {out} tokens"
     }
+  },
+  "org": {
+    "title": "组织 / 团队",
+    "description": "共享组织余额与授信额度，管理成员权限与组织级 API Key。",
+    "name": "组织名称",
+    "namePlaceholder": "例如：研发中心",
+    "descLabel": "简介",
+    "descPlaceholder": "可选备注",
+    "ssoDomains": "SSO 自动加入域名",
+    "create": "创建组织",
+    "created": "组织已创建",
+    "empty": "暂未加入任何组织，可在此创建新团队。",
+    "balance": "组织余额",
+    "creditLimit": "授信额度",
+    "monthSpent": "本月消耗",
+    "membersKeys": "成员 / Key",
+    "transferLabel": "从个人钱包转入组织（USD）",
+    "transferBtn": "划转",
+    "transferred": "划转成功",
+    "membersTitle": "团队成员",
+    "memberPlaceholder": "用户名或邮箱",
+    "addMember": "添加成员",
+    "memberAdded": "成员已添加",
+    "removeMember": "移除成员",
+    "error": "操作失败"
   }
 }

@@ -13,6 +13,7 @@ const SettingSystemInfo = lazy(() => import('./SystemInfo').then((m) => ({ defau
 const SettingPlatform = lazy(() => import('./Platform').then((m) => ({ default: m.SettingPlatform })));
 const SettingLLMPrice = lazy(() => import('./LLMPrice').then((m) => ({ default: m.SettingLLMPrice })));
 const SettingAccount = lazy(() => import('./Account').then((m) => ({ default: m.SettingAccount })));
+const SettingOrganizations = lazy(() => import('@/components/modules/org/OrgPanel').then((m) => ({ default: m.OrgPanel })));
 const SettingInfo = lazy(() => import('./Info').then((m) => ({ default: m.SettingInfo })));
 const SettingLog = lazy(() => import('./Log').then((m) => ({ default: m.SettingLog })));
 const SettingOps = lazy(() => import('./Ops').then((m) => ({ default: m.SettingOps })));
@@ -29,6 +30,7 @@ const SettingQuotaPacks = lazy(() => import('./QuotaPacksAdmin').then((m) => ({ 
 const SETTING_CARDS: Record<SettingCardID, () => ReactNode> = {
     appearance: () => <SettingAppearance />,
     account: () => <SettingAccount />,
+    organizations: () => <SettingOrganizations />,
     systemInfo: () => <SettingSystemInfo />,
     info: () => <SettingInfo />,
     system: () => <SettingSystem />,

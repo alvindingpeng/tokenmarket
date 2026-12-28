@@ -510,6 +510,14 @@ func updateUser(c *gin.Context) {
 		}
 		audit(c, "user.balance", target, fmt.Sprintf("balance: %.6f -> %.6f", old, *req.Balance))
 	}
+	if req.CreditLimit != nil {
+		old := account.CreditLimit
+		if err := op.UserUpdateCreditLimit(req.ID, *req.CreditLimit); err != nil {
+			resp.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		audit(c, "user.credit_limit", target, fmt.Sprintf("credit_limit: %.6f -> %.6f", old, *req.CreditLimit))
+	}
 	if req.Password != "" {
 		if err := op.UserResetPassword(req.ID, req.Password); err != nil {
 			resp.Error(c, http.StatusBadRequest, err.Error())

@@ -6,6 +6,7 @@ import type { SettingSectionID } from '@/stores/app';
 export type SettingCardID =
     | 'appearance'
     | 'account'
+    | 'organizations'
     | 'systemInfo'
     | 'info'
     | 'system'
@@ -30,6 +31,7 @@ export type SettingViewID = 'users' | 'audit' | 'ratelimit' | 'redemption';
 export const SETTING_CARD_IDS: SettingCardID[] = [
     'appearance',
     'account',
+    'organizations',
     'systemInfo',
     'info',
     'system',
@@ -64,7 +66,7 @@ export type SettingSection = {
 // SETTING_SECTIONS 设置页二级菜单定义: 顺序即菜单顺序。
 // 前半是管理后台的日常操作(用户/审计/限流/兑换码), 后半是配置分组; 个人分组对所有角色可见。
 export const SETTING_SECTIONS: SettingSection[] = [
-    { id: 'personal', icon: UserRound, adminOnly: false, cards: ['appearance', 'account'], views: [] },
+    { id: 'personal', icon: UserRound, adminOnly: false, cards: ['appearance', 'account', 'organizations'], views: [] },
     { id: 'users', icon: Users, adminOnly: true, cards: [], views: ['users'] },
     { id: 'audit', icon: ClipboardList, adminOnly: true, cards: [], views: ['audit'] },
     { id: 'ratelimit', icon: Gauge, adminOnly: true, cards: [], views: ['ratelimit'] },

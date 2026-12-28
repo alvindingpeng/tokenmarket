@@ -53,6 +53,7 @@ export type UpdateUserInput = {
     role: Role;
     status: UserManageRequest['status'];
     balance: string;
+    creditLimit?: string;
     // tier 空串 = 保持原等级(存量账号未设置时不能强行改成一档)。
     tier: UserTier | '';
 };
@@ -79,6 +80,13 @@ export function buildUpdateUserRequest(input: UpdateUserInput): UserManageReques
         && parsedBalance !== input.user.balance
     ) {
         request.balance = parsedBalance;
+    }
+
+    if (input.creditLimit !== undefined && input.creditLimit.trim() !== '') {
+        const parsedCredit = Number(input.creditLimit);
+        if (Number.isFinite(parsedCredit) && parsedCredit >= 0 && parsedCredit !== (input.user.credit_limit ?? 0)) {
+            request.credit_limit = parsedCredit;
+        }
     }
 
     // 等级只在真的换了才下发。

@@ -11,6 +11,9 @@ export interface QuotaPackPlan {
     duration_days: number;
     daily_limit: number;
     allowed_models: string[];
+    discount_ratio?: number;
+    grant_tier?: string;
+    auto_renew?: boolean;
     enabled: boolean;
     sort_order: number;
     created_at: string;
@@ -42,6 +45,9 @@ export interface QuotaPackPlanInput {
     duration_days: number;
     daily_limit: number;
     allowed_models: string[];
+    discount_ratio?: number;
+    grant_tier?: string;
+    auto_renew?: boolean;
     enabled: boolean;
     sort_order: number;
 }

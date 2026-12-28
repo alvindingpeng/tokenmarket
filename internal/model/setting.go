@@ -226,6 +226,25 @@ const (
 	// 本地 Tokenizer 兜底计费 (Phase 1)
 	SettingKeyUsageEstimateFallback SettingKey = "usage_estimate_fallback_enabled"
 
+	// 第三方 OAuth2 与企业 OIDC SSO (Phase 2)
+	SettingOAuthCallbackBaseURL    SettingKey = "oauth.callback_base_url"
+	SettingOAuthGitHubEnabled      SettingKey = "oauth.github.enabled"
+	SettingOAuthGitHubClientID     SettingKey = "oauth.github.client_id"
+	SettingOAuthGitHubClientSecret SettingKey = "oauth.github.client_secret"
+	SettingOAuthGoogleEnabled      SettingKey = "oauth.google.enabled"
+	SettingOAuthGoogleClientID     SettingKey = "oauth.google.client_id"
+	SettingOAuthGoogleClientSecret SettingKey = "oauth.google.client_secret"
+	SettingOAuthLinuxDOEnabled     SettingKey = "oauth.linuxdo.enabled"
+	SettingOAuthLinuxDOClientID    SettingKey = "oauth.linuxdo.client_id"
+	SettingOAuthLinuxDOClientSecret SettingKey = "oauth.linuxdo.client_secret"
+	SettingOAuthOIDCEnabled        SettingKey = "oauth.oidc.enabled"
+	SettingOAuthOIDCName           SettingKey = "oauth.oidc.name"
+	SettingOAuthOIDCIssuer         SettingKey = "oauth.oidc.issuer"
+	SettingOAuthOIDCClientID       SettingKey = "oauth.oidc.client_id"
+	SettingOAuthOIDCClientSecret   SettingKey = "oauth.oidc.client_secret"
+	SettingOAuthOIDCScopes         SettingKey = "oauth.oidc.scopes"
+	SettingOAuthOIDCAutoOrgDomains SettingKey = "oauth.oidc.auto_org_domains"
+
 	// 内部键: 只存库不出任何读取接口, 也不进备份。
 	SettingKeyAuthSecret SettingKey = "auth_secret"
 )
@@ -254,7 +273,11 @@ func IsSecretSetting(key SettingKey) bool {
 		key == SettingKeyCreemWebhook ||
 		key == SettingKeyGeminiOAuthClientSecret ||
 		key == SettingKeyGuardExternalAPIKey ||
-		key == SettingKeyTurnstileSecretKey
+		key == SettingKeyTurnstileSecretKey ||
+		key == SettingOAuthGitHubClientSecret ||
+		key == SettingOAuthGoogleClientSecret ||
+		key == SettingOAuthLinuxDOClientSecret ||
+		key == SettingOAuthOIDCClientSecret
 }
 
 // SettingNeedsAtRestEncryption 是需要落库加密(信封加密)的设置键: 密钥类与内部键都是真秘密
@@ -443,6 +466,25 @@ func DefaultSettings() []Setting {
 		// 拿它打 https://oauth2.googleapis.com/token 应得 invalid_grant(证明这一对 client_id/secret 有效),
 		// 若得到 invalid_client 就说明 secret 写错了 —— 而这会让所有 Gemini 登录静默失败, 报错看起来像账号问题。
 		{Key: SettingKeyGeminiOAuthClientSecret, Value: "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"},
+
+		// Phase 2: 第三方 OAuth2 与企业 OIDC SSO
+		{Key: SettingOAuthCallbackBaseURL, Value: ""},
+		{Key: SettingOAuthGitHubEnabled, Value: "false"},
+		{Key: SettingOAuthGitHubClientID, Value: ""},
+		{Key: SettingOAuthGitHubClientSecret, Value: ""},
+		{Key: SettingOAuthGoogleEnabled, Value: "false"},
+		{Key: SettingOAuthGoogleClientID, Value: ""},
+		{Key: SettingOAuthGoogleClientSecret, Value: ""},
+		{Key: SettingOAuthLinuxDOEnabled, Value: "false"},
+		{Key: SettingOAuthLinuxDOClientID, Value: ""},
+		{Key: SettingOAuthLinuxDOClientSecret, Value: ""},
+		{Key: SettingOAuthOIDCEnabled, Value: "false"},
+		{Key: SettingOAuthOIDCName, Value: ""},
+		{Key: SettingOAuthOIDCIssuer, Value: ""},
+		{Key: SettingOAuthOIDCClientID, Value: ""},
+		{Key: SettingOAuthOIDCClientSecret, Value: ""},
+		{Key: SettingOAuthOIDCScopes, Value: "openid email profile"},
+		{Key: SettingOAuthOIDCAutoOrgDomains, Value: ""},
 	}
 }
 

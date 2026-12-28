@@ -149,8 +149,8 @@ func TestTxLockFirstStatementIsWrite(t *testing.T) {
 }
 
 const (
-	wantSiteCount  = 44
-	wantLockFirst  = 20
+	wantSiteCount  = 50
+	wantLockFirst  = 26
 	wantWriteFirst = 22
 	wantReadOnly   = 1
 	wantLongTx     = 1

@@ -72,3 +72,31 @@ export function useWalletSummary() {
 export function useWalletLedger(kind: string, userId: number) {
     return useQuery(balanceLedgerQueryOptions({ kind, userId, limit: 50 }));
 }
+
+export interface AutoRechargeConfig {
+    enabled: boolean;
+    threshold: number;
+    amount: number;
+    credit_limit?: number;
+    last_at?: number;
+}
+
+export function useAutoRecharge() {
+    return useQuery({
+        queryKey: ['billing', 'auto-recharge'],
+        queryFn: () => apiRequest<AutoRechargeConfig>('/api/v1/billing/auto-recharge'),
+    });
+}
+
+export function updateAutoRecharge(payload: { enabled: boolean; threshold: number; amount: number }) {
+    return apiRequest<AutoRechargeConfig>('/api/v1/billing/auto-recharge', {
+        method: 'PUT',
+        body: payload,
+    });
+}
+
+export function monthlyInvoiceUrl(month: string, format: 'html' | 'csv', orgId = 0) {
+    const params = new URLSearchParams({ month, format });
+    if (orgId > 0) params.set('org_id', String(orgId));
+    return `./api/v1/billing/invoice?${params.toString()}`;
+}

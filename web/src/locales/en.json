@@ -65,7 +65,11 @@
     "trustDeviceHint": "Skip the one-time code in this browser until it expires",
     "inviteCode": "Invite Code (Optional)",
     "inviteCodePlaceholder": "Enter a referral code if you have one",
-    "inviteCodeHint": "Auto-filled from referral links. Both inviter and invitee may earn rewards."
+    "inviteCodeHint": "Auto-filled from referral links. Both inviter and invitee may earn rewards.",
+    "oauth": {
+      "divider": "Or continue with",
+      "continueWith": "Continue with {provider}"
+    }
   },
   "apiKeyDashboard": {
     "error": "Failed to load data",
@@ -368,7 +372,9 @@
         "advanced": "Advanced Security & Rate Limits",
         "allowedIPs": "IP allowlist (CIDR supported, comma or newline separated)",
         "modelMapping": "Model mapping (one client=group per line)",
-        "concurrent": "Concurrency"
+        "concurrent": "Concurrency",
+        "organization": "Organization (optional)",
+        "personalAccount": "Personal account"
       },
       "stats": {
         "breakerReset": "Breaker reset for {name}",
@@ -790,7 +796,9 @@
       "grantUserId": "User ID",
       "grantSubmit": "Grant Pack",
       "granted": "Pack granted to user",
-      "grantFailed": "Grant failed"
+      "grantFailed": "Grant failed",
+      "discountRatio": "Subscription discount ratio (0.01-1)",
+      "grantTier": "Upgrade tier on purchase (optional)"
     },
     "security": {
       "title": "Security & Risk Control",
@@ -801,7 +809,8 @@
       "tabs": {
         "guard": "Content Guard",
         "antispam": "Anti-Abuse",
-        "anomaly": "Anomaly & Fallback"
+        "anomaly": "Anomaly & Fallback",
+        "oauth": "SSO Login"
       },
       "guard": {
         "enabled": "Enable content safety gateway",
@@ -847,6 +856,14 @@
         "autoFreeze": "Auto-disable API Key on anomaly",
         "usageEstimate": "Enable local token estimation fallback billing",
         "usageEstimateHint": "When a succeeded or partial stream request lacks upstream usage, estimate tokens locally and mark as estimated."
+      },
+      "oauth": {
+        "saved": "Saved",
+        "callbackBase": "Callback base URL (leave empty to auto-detect)",
+        "secretConfigured": "Configured (leave blank to keep)",
+        "oidcTitle": "Enterprise OIDC SSO",
+        "oidcNamePlaceholder": "Button label (e.g. Okta / Feishu)",
+        "autoOrgDomains": "Auto-join org email domains (comma-separated, e.g. company.com)"
       }
     }
   },
@@ -1196,6 +1213,30 @@
       "empty": "No favorites to show yet — star a model to add it here",
       "add": "Add {name} to favorites",
       "remove": "Remove {name} from favorites"
+    },
+    "view": {
+      "models": "Model Market",
+      "leaderboard": "Leaderboard"
+    },
+    "leaderboard": {
+      "searchPlaceholder": "Search model or brand...",
+      "sortRequests": "Requests",
+      "sortPrice": "Price",
+      "sortLatency": "Latency",
+      "sortUptime": "Uptime",
+      "colModel": "Model / Providers",
+      "colPrice": "Input / Output",
+      "colLatency": "Avg latency",
+      "colUptime": "7d uptime",
+      "colRequests": "Samples",
+      "colAction": "Setup",
+      "quickSetup": "Quick setup",
+      "online": "Online",
+      "offline": "Offline",
+      "setupTitle": "Connect {model}",
+      "copy": "Copy",
+      "copied": "Copied to clipboard",
+      "copyFailed": "Copy failed"
     }
   },
   "model": {
@@ -2563,7 +2604,8 @@
       "save": "Save",
       "saving": "Saving...",
       "balance": "Balance",
-      "balanceHint": "Set the absolute balance; leave unchanged to skip."
+      "balanceHint": "Set the absolute balance; leave unchanged to skip.",
+      "creditLimit": "Postpaid credit limit (USD)"
     },
     "action": {
       "edit": "Edit",
@@ -3706,6 +3748,23 @@
       "buy": "Buy Now",
       "purchaseSuccess": "Quota pack purchased and activated",
       "purchaseFailed": "Purchase failed"
+    },
+    "enterprise": {
+      "autoRechargeTitle": "Auto-recharge reminder",
+      "autoRechargeEnable": "Notify when balance drops below threshold",
+      "threshold": "Threshold (USD)",
+      "amount": "Suggested top-up (USD)",
+      "saveBtn": "Save settings",
+      "saved": "Auto-recharge settings saved",
+      "saveFailed": "Save failed",
+      "creditLimit": "Credit limit ${amount}",
+      "invoiceTitle": "Monthly Statement / Invoice",
+      "invoiceDesc": "Generate a printable statement (save as PDF) or export CSV details.",
+      "month": "Billing month",
+      "account": "Account",
+      "personal": "Personal account",
+      "printInvoice": "View / Print PDF",
+      "exportCsv": "Export CSV"
     }
   },
   "redemption": {
@@ -4370,5 +4429,30 @@
       "duration": "Duration",
       "tokens": "{in} in / {out} out tokens"
     }
+  },
+  "org": {
+    "title": "Organizations / Teams",
+    "description": "Share balance and credit limit across team members and org-scoped API keys.",
+    "name": "Organization name",
+    "namePlaceholder": "e.g. Engineering",
+    "descLabel": "Description",
+    "descPlaceholder": "Optional note",
+    "ssoDomains": "SSO auto-join domains",
+    "create": "Create organization",
+    "created": "Organization created",
+    "empty": "You are not in any organization yet. Create one above.",
+    "balance": "Org balance",
+    "creditLimit": "Credit limit",
+    "monthSpent": "Spent this month",
+    "membersKeys": "Members / Keys",
+    "transferLabel": "Transfer from personal wallet (USD)",
+    "transferBtn": "Transfer",
+    "transferred": "Transfer completed",
+    "membersTitle": "Members",
+    "memberPlaceholder": "Username or email",
+    "addMember": "Add member",
+    "memberAdded": "Member added",
+    "removeMember": "Remove member",
+    "error": "Action failed"
   }
 }

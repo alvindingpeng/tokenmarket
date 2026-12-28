@@ -22,6 +22,9 @@ type QuotaPackPlanInput struct {
 	DurationDays  int      `json:"duration_days"`
 	DailyLimit    float64  `json:"daily_limit"`
 	AllowedModels []string `json:"allowed_models"`
+	DiscountRatio float64  `json:"discount_ratio"`
+	GrantTier     string   `json:"grant_tier"`
+	AutoRenew     bool     `json:"auto_renew"`
 	Enabled       bool     `json:"enabled"`
 	SortOrder     int      `json:"sort_order"`
 }
@@ -43,6 +46,16 @@ func normalizeQuotaPackInput(in QuotaPackPlanInput) (QuotaPackPlanInput, error) 
 	}
 	if math.IsNaN(in.DailyLimit) || math.IsInf(in.DailyLimit, 0) || in.DailyLimit < 0 {
 		return in, fmt.Errorf("daily limit must be non-negative")
+	}
+	if in.DiscountRatio == 0 {
+		in.DiscountRatio = 1
+	}
+	if math.IsNaN(in.DiscountRatio) || math.IsInf(in.DiscountRatio, 0) || in.DiscountRatio <= 0 || in.DiscountRatio > 1 {
+		return in, fmt.Errorf("discount ratio must be in (0, 1]")
+	}
+	in.GrantTier = strings.TrimSpace(in.GrantTier)
+	if in.GrantTier != "" && !model.IsValidUserTier(model.UserTier(in.GrantTier)) {
+		return in, fmt.Errorf("invalid grant_tier")
 	}
 	cleaned := make([]string, 0, len(in.AllowedModels))
 	for _, m := range in.AllowedModels {
@@ -81,6 +94,9 @@ func QuotaPackPlanCreate(ctx context.Context, in QuotaPackPlanInput) (model.Quot
 		DurationDays:  norm.DurationDays,
 		DailyLimit:    norm.DailyLimit,
 		AllowedModels: norm.AllowedModels,
+		DiscountRatio: norm.DiscountRatio,
+		GrantTier:     norm.GrantTier,
+		AutoRenew:     norm.AutoRenew,
 		Enabled:       norm.Enabled,
 		SortOrder:     norm.SortOrder,
 	}
@@ -107,6 +123,9 @@ func QuotaPackPlanUpdate(ctx context.Context, id uint, in QuotaPackPlanInput) (m
 	plan.DurationDays = norm.DurationDays
 	plan.DailyLimit = norm.DailyLimit
 	plan.AllowedModels = norm.AllowedModels
+	plan.DiscountRatio = norm.DiscountRatio
+	plan.GrantTier = norm.GrantTier
+	plan.AutoRenew = norm.AutoRenew
 	plan.Enabled = norm.Enabled
 	plan.SortOrder = norm.SortOrder
 	if err := db.GetDB().WithContext(ctx).Save(&plan).Error; err != nil {
@@ -175,13 +194,48 @@ func QuotaPackPurchase(ctx context.Context, userID uint, planID uint) (model.Use
 				return err
 			}
 		}
+		if plan.GrantTier != "" {
+			if err := tx.Model(&model.User{}).Where("id = ?", userID).Update("tier", plan.GrantTier).Error; err != nil {
+				return err
+			}
+		}
 		return tx.Create(&pack).Error
 	})
 	if err != nil {
 		return model.UserQuotaPack{}, err
 	}
 	UserTouchBalance(userID)
+	if plan.GrantTier != "" {
+		if u, uErr := UserGetByID(userID); uErr == nil {
+			u.Tier = model.UserTier(plan.GrantTier)
+			userCache.Set(int(userID), u)
+		}
+	}
 	return pack, nil
+}
+
+// ActiveSubscriptionDiscount returns the lowest active discount_ratio in (0, 1] across a user's unexpired quota packs.
+func ActiveSubscriptionDiscount(ctx context.Context, userID uint) float64 {
+	if userID == 0 {
+		return 1
+	}
+	now := time.Now()
+	var ratios []float64
+	err := db.GetDB().WithContext(ctx).
+		Table("user_quota_packs").
+		Joins("JOIN quota_pack_plans ON quota_pack_plans.id = user_quota_packs.plan_id").
+		Where("user_quota_packs.user_id = ? AND user_quota_packs.status = ? AND user_quota_packs.expires_at > ?", userID, model.QuotaPackStatusActive, now).
+		Pluck("quota_pack_plans.discount_ratio", &ratios).Error
+	if err != nil || len(ratios) == 0 {
+		return 1
+	}
+	best := 1.0
+	for _, r := range ratios {
+		if r > 0 && r < best {
+			best = r
+		}
+	}
+	return best
 }
 
 // QuotaPackGrantAdmin assigns a quota pack plan to a user without charging wallet balance.

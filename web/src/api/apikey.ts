@@ -40,6 +40,8 @@ export interface APIKey {
     previous_key_prefix?: string;
     previous_key_last4?: string;
     previous_key_expire_at?: number;
+    // Phase 2: 组织归属
+    org_id?: number;
 }
 
 /**
