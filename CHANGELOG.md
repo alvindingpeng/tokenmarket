@@ -1,5 +1,14 @@
 # 更新说明
 
+## v1.19.1 — 2026-12-28
+
+- **官网首屏图片 WebP 化**：将 `hero-core`、`smart-routing`、`channel-market` 三张 JPG 转为 WebP（q=82, m=6），总体积由 581 KB 降至 168 KB（-71.1%）。
+- **修复插件宿主停机报错**：重构 `pluginhost.Host.Close()` 通过 `waitDone` 通道等待 `readStdoutLoop` 唯一回收子进程，消除 `waitid: no child processes`（ECHILD）导致的异常退出。
+- **修复冷启动缓存超时与退出码**：将 `op.InitCache()` 初始化超时放宽至 60s 并增加慢步骤耗时日志；`cmd/start.go` 在缓存初始化失败时改为 `os.Exit(1)`。
+- **SQLite 内存调优与终态计费表清理**：将 `cache_size` 调至 `-65536`（64 MiB）、`mmap_size` 调至 `1073741824`（1 GiB）并启用 `temp_store(MEMORY)`；`DatabaseOptimize()` 增加 30 天以上的已完成结算任务与已结算预扣记录分批清理及 `incremental_vacuum(2000)`。
+- **发布留存脚本增强**：`scripts/releases-retention.py` 支持识别并轮转 `*-vX.Y.Z-pre*` 目录及 `--keep-bins` 清理历史 `bin/switchyard.prev-*` 二进制，同时严格保护 `*-financial` 与 `*-security-batch2` 证据目录。
+- **生产 Nginx JSON 压缩**：在 `tt.xjj.se` 站点配置开启 `gzip`（排除 `text/event-stream`），大幅缩减动态 JSON API 响应体积。
+
 ## v1.16.44 — 2026-12-04
 
 - 修复 Anthropic Messages 实测对推理模型的误判，允许思考块与正文共存，增加短请求的输出预算，并区分预算耗尽和无正文。

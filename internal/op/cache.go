@@ -6,44 +6,61 @@ import (
 	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/model"
+	"github.com/charmbracelet/log"
 )
 
 func InitCache() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if err := settingRefreshCache(ctx); err != nil {
-		return fmt.Errorf("setting refresh cache error: %v", err)
+
+	runStep := func(name string, fn func(context.Context) error) error {
+		stepStart := time.Now()
+		err := fn(ctx)
+		if elapsed := time.Since(stepStart); elapsed > 2*time.Second {
+			log.Warnf("cache init slow step: %s took %s", name, elapsed.Round(time.Millisecond))
+		}
+		if err != nil {
+			return fmt.Errorf("%s refresh cache error: %w", name, err)
+		}
+		return nil
 	}
-	if err := channelRefreshCache(ctx); err != nil {
-		return fmt.Errorf("channel refresh cache error: %v", err)
+
+	if err := runStep("setting", settingRefreshCache); err != nil {
+		return err
 	}
-	if err := groupRefreshCache(ctx); err != nil {
-		return fmt.Errorf("group refresh cache error: %v", err)
+	if err := runStep("channel", channelRefreshCache); err != nil {
+		return err
 	}
-	if err := apiKeyRefreshCache(ctx); err != nil {
-		return fmt.Errorf("api key refresh cache error: %v", err)
+	if err := runStep("group", groupRefreshCache); err != nil {
+		return err
 	}
-	if err := llmRefreshCache(ctx); err != nil {
-		return fmt.Errorf("llm refresh cache error: %v", err)
+	if err := runStep("api key", apiKeyRefreshCache); err != nil {
+		return err
 	}
-	if err := autoAddRuleRefreshCache(ctx); err != nil {
-		return fmt.Errorf("model auto-add rule refresh cache error: %v", err)
+	if err := runStep("llm", llmRefreshCache); err != nil {
+		return err
 	}
-	if err := capabilityRefreshCache(ctx); err != nil {
-		return fmt.Errorf("model capability refresh cache error: %v", err)
+	if err := runStep("model auto-add rule", autoAddRuleRefreshCache); err != nil {
+		return err
 	}
-	if err := taskCapabilityRefreshCache(ctx); err != nil {
-		return fmt.Errorf("model task capability refresh cache error: %v", err)
+	if err := runStep("model capability", capabilityRefreshCache); err != nil {
+		return err
 	}
-	if err := modelReferenceRefreshCache(ctx); err != nil {
-		return fmt.Errorf("model reference refresh cache error: %w", err)
+	if err := runStep("model task capability", taskCapabilityRefreshCache); err != nil {
+		return err
 	}
-	if err := statsRefreshCache(ctx); err != nil {
-		return fmt.Errorf("stats refresh cache error: %v", err)
+	if err := runStep("model reference", modelReferenceRefreshCache); err != nil {
+		return err
 	}
-	if err := channelKeyUsageRefreshCache(ctx); err != nil {
-		return fmt.Errorf("channel key usage refresh cache error: %v", err)
+	if err := runStep("stats", statsRefreshCache); err != nil {
+		return err
 	}
+	if err := runStep("channel key usage", channelKeyUsageRefreshCache); err != nil {
+		return err
+	}
+
+	log.Infof("cache init complete in %s", time.Since(started).Round(time.Millisecond))
 
 	// 注入质量权重读取函数（供 model.QualityGradeOf 跨包读取设置）。
 	model.QualityWeightGetter = SettingGetIntDefault

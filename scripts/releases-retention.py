@@ -47,12 +47,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 
 SUFFIX_DEPLOY = "-security-batch2-deploy"
 SUFFIX_RECOVERY = "-security-batch2"
 SUFFIX_FINANCIAL = "-financial"
+PRE_UPGRADE_RE = re.compile(r"-v\d+\.\d+\.\d+-pre(?:\.[A-Za-z0-9]+)?$")
 
 LOCK_NAME = ".releases.lock"
 DEFAULT_ROOT = Path("/opt/switchyard")
@@ -73,6 +75,8 @@ def classify(name):
         return "recovery"
     if name.endswith(SUFFIX_FINANCIAL):
         return "financial"
+    if PRE_UPGRADE_RE.search(name):
+        return "pre_upgrade"
     return "unknown"
 
 
@@ -107,7 +111,7 @@ def newest_first(paths):
 
 def scan(releases):
     """Group every directory under releases by category."""
-    groups = {"deploy": [], "recovery": [], "financial": [], "unknown": []}
+    groups = {"deploy": [], "recovery": [], "financial": [], "pre_upgrade": [], "unknown": []}
     if not releases.is_dir():
         return groups
     for entry in releases.iterdir():
@@ -125,7 +129,30 @@ def plan(groups, keep):
     protected = newest_first(completed)[:keep]
     protected_names = {p.name for p in protected}
     removable = [p for p in newest_first(completed) if p.name not in protected_names]
+
+    pre_sorted = newest_first(groups.get("pre_upgrade", []))
+    pre_protected = pre_sorted[:keep]
+    pre_protected_names = {p.name for p in pre_protected}
+    pre_removable = [p for p in pre_sorted if p.name not in pre_protected_names]
+
+    protected.extend(pre_protected)
+    removable.extend(pre_removable)
     return removable, incomplete, protected
+
+
+def plan_old_bins(root, keep_bins):
+    """Return old bin/switchyard.prev-* files to remove beyond keep_bins."""
+    if keep_bins < 1:
+        return [], []
+    bin_dir = root / "bin"
+    if not bin_dir.is_dir():
+        return [], []
+    bins = [
+        p for p in bin_dir.iterdir()
+        if p.is_file() and p.name.startswith("switchyard.prev-")
+    ]
+    sorted_bins = newest_first(bins)
+    return sorted_bins[keep_bins:], sorted_bins[:keep_bins]
 
 
 def directory_bytes(path):
@@ -145,12 +172,16 @@ def main(argv=None):
                         help="switchyard root (default: %(default)s)")
     parser.add_argument("--keep", type=int, default=DEFAULT_KEEP,
                         help="completed deploy records to keep (default: %(default)s)")
+    parser.add_argument("--keep-bins", type=int, default=0,
+                        help="old bin/switchyard.prev-* binaries to keep (0 = disabled)")
     parser.add_argument("--dry-run", action="store_true",
                         help="report the plan without deleting anything")
     args = parser.parse_args(argv)
 
     if args.keep < 1:
         raise SystemExit("--keep must be at least 1")
+    if args.keep_bins < 0:
+        raise SystemExit("--keep-bins must be >= 0")
 
     releases = args.root / "data" / "releases"
     if not releases.is_dir():
@@ -192,8 +223,21 @@ def main(argv=None):
                 print("REMOVED %s (%d bytes)" % (path.name, size))
             reclaimed += size
 
-        print("SUMMARY kept=%d removed=%d reclaimed_bytes=%d"
-              % (len(protected) + len(incomplete), len(removable), reclaimed))
+        old_bins, kept_bins = plan_old_bins(args.root, args.keep_bins)
+        for path in old_bins:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                size = 0
+            if args.dry_run:
+                print("WOULD REMOVE bin/%s (%d bytes)" % (path.name, size))
+            else:
+                path.unlink()
+                print("REMOVED bin/%s (%d bytes)" % (path.name, size))
+            reclaimed += size
+
+        print("SUMMARY kept=%d removed=%d bins_kept=%d bins_removed=%d reclaimed_bytes=%d"
+              % (len(protected) + len(incomplete), len(removable), len(kept_bins), len(old_bins), reclaimed))
         return 0
     finally:
         if lock is not None:

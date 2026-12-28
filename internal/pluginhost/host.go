@@ -76,6 +76,7 @@ type Host struct {
 	scriptPath     string
 	cmd            *exec.Cmd
 	stdin          io.WriteCloser
+	waitDone       chan struct{}
 	nextID         atomic.Int64
 	pending        map[int64]*rpcPending
 	streams        map[int64]*streamCall
@@ -326,27 +327,35 @@ func (h *Host) PrepareRequest(ctx context.Context, provider, accountKey string, 
 	return out, nil
 }
 
-// Close shuts down the running JS host subprocess cleanly.
+// Close shuts down the running JS host subprocess cleanly without calling cmd.Wait()
+// concurrently with readStdoutLoop (which owns reaping the child process).
 func (h *Host) Close() error {
 	h.mu.Lock()
 	cmd := h.cmd
 	stdin := h.stdin
+	waitDone := h.waitDone
 	h.cmd = nil
 	h.stdin = nil
+	h.waitDone = nil
 	h.mu.Unlock()
 
 	if stdin != nil {
 		_ = stdin.Close()
 	}
 	if cmd != nil && cmd.Process != nil {
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case err := <-done:
-			return err
-		case <-time.After(2 * time.Second):
+		if waitDone != nil {
+			select {
+			case <-waitDone:
+				return nil
+			case <-time.After(2 * time.Second):
+				_ = cmd.Process.Kill()
+				select {
+				case <-waitDone:
+				case <-time.After(1 * time.Second):
+				}
+			}
+		} else {
 			_ = cmd.Process.Kill()
-			return nil
 		}
 	}
 	return nil
@@ -471,13 +480,15 @@ func (h *Host) ensureStarted() error {
 		return fmt.Errorf("start %s plugin host: %w", rt.Runtime, err)
 	}
 
+	waitDone := make(chan struct{})
 	h.cmd = cmd
 	h.stdin = stdin
+	h.waitDone = waitDone
 	h.scriptPath = scriptPath
 	h.runtime = rt
 	h.mu.Unlock()
 
-	go h.readStdoutLoop(cmd, stdout)
+	go h.readStdoutLoop(cmd, stdout, waitDone)
 	go h.readStderrLoop(stderr)
 	return nil
 }
@@ -557,7 +568,8 @@ func (h *Host) readStderrLoop(r io.Reader) {
 	}
 }
 
-func (h *Host) readStdoutLoop(cmd *exec.Cmd, r io.Reader) {
+func (h *Host) readStdoutLoop(cmd *exec.Cmd, r io.Reader, waitDone chan struct{}) {
+	defer close(waitDone)
 	reader := bufio.NewReaderSize(r, 256<<10)
 	for {
 		line, err := reader.ReadBytes('\n')
@@ -620,6 +632,7 @@ func (h *Host) failAllInflight(exitedCmd *exec.Cmd, reason error) {
 	if h.cmd == exitedCmd {
 		h.cmd = nil
 		h.stdin = nil
+		h.waitDone = nil
 	}
 	pending := h.pending
 	streams := h.streams

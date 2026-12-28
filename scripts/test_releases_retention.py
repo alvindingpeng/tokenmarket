@@ -167,7 +167,45 @@ class RetentionTest(unittest.TestCase):
         self.assertEqual(retention.classify("x-security-batch2-deploy"), "deploy")
         self.assertEqual(retention.classify("x-security-batch2"), "recovery")
         self.assertEqual(retention.classify("x-financial"), "financial")
+        self.assertEqual(retention.classify("20261204T102546Z-v1.16.44-pre.ZOXsRS"), "pre_upgrade")
+        self.assertEqual(retention.classify("20261126T101243Z-v1.16.40-pre"), "pre_upgrade")
         self.assertEqual(retention.classify("x"), "unknown")
+
+    def test_pre_upgrade_rotation_preserves_evidence(self):
+        self.make_marked("20250101-000000-security-batch2", "backup.json")
+        self.make_marked("20250101-000000-financial", "release.json")
+        for idx in range(5):
+            path = self.releases / ("2026120%dT100000Z-v1.16.%d-pre.ABC%d" % (idx + 1, 40 + idx, idx))
+            path.mkdir()
+            (path / "data.db").write_bytes(b"db")
+            stamp = (idx + 1) * 100
+            os.utime(path, (stamp, stamp))
+
+        retention.main(["--root", str(self.root), "--keep", "2"])
+
+        self.assertTrue((self.releases / "20250101-000000-security-batch2").is_dir())
+        self.assertTrue((self.releases / "20250101-000000-financial").is_dir())
+        remaining_pre = sorted(p.name for p in self.releases.iterdir() if "-pre" in p.name)
+        self.assertEqual(len(remaining_pre), 2)
+        self.assertIn("20261205T100000Z-v1.16.44-pre.ABC4", remaining_pre)
+        self.assertIn("20261204T100000Z-v1.16.43-pre.ABC3", remaining_pre)
+
+    def test_keep_bins_prunes_only_old_prev_binaries(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        active = bin_dir / "switchyard"
+        active.write_bytes(b"active")
+        for idx in range(4):
+            prev = bin_dir / ("switchyard.prev-v1.18.%d" % idx)
+            prev.write_bytes(b"bin-%d" % idx)
+            stamp = (idx + 1) * 100
+            os.utime(prev, (stamp, stamp))
+
+        retention.main(["--root", str(self.root), "--keep", "2", "--keep-bins", "2"])
+
+        self.assertTrue(active.is_file())
+        remaining = sorted(p.name for p in bin_dir.iterdir() if p.name.startswith("switchyard.prev-"))
+        self.assertEqual(remaining, ["switchyard.prev-v1.18.2", "switchyard.prev-v1.18.3"])
 
 
 if __name__ == "__main__":

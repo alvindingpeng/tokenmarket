@@ -88,7 +88,7 @@ var startCmd = &cobra.Command{
 
 		if err := op.InitCache(); err != nil {
 			log.Errorf("cache init error: %v", err)
-			return
+			os.Exit(1)
 		}
 		if err := op.InitPluginHost(context.Background(), filepath.Dir(conf.AppConfig.Database.Path), rhttp.Proxy); err != nil {
 			log.Warnf("plugin host init warning: %v", err)
@@ -106,9 +106,6 @@ var startCmd = &cobra.Command{
 		}
 		shutdown.Register("op.SaveCache", op.SaveCache)
 
-		// 告警外发接线: op 负责站内告警落库, alert 负责按 alert_channels 分发到 webhook/telegram/email。
-		// alert 读设置要 op、op 发告警要 alert, 直接互相 import 会成环, 故两个方向都在这里注入。
-		// 必须在 InitCache 之后: 设置读取依赖设置缓存。
 		// 告警外发接线: op 负责站内告警落库, alert 负责按 alert_channels 分发到 webhook/telegram/email。
 		// alert 读设置要 op、op 发告警要 alert, 直接互相 import 会成环, 故两个方向都在这里注入。
 		// 必须在 InitCache 之后: 设置读取依赖设置缓存。

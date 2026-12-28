@@ -27,9 +27,9 @@ import {
     Wallet,
     Zap,
 } from 'lucide-react';
-import heroCoreImg from '@/assets/landing/hero-core.jpg';
-import smartRoutingImg from '@/assets/landing/smart-routing.jpg';
-import channelMarketImg from '@/assets/landing/channel-market.jpg';
+import heroCoreImg from '@/assets/landing/hero-core.webp';
+import smartRoutingImg from '@/assets/landing/smart-routing.webp';
+import channelMarketImg from '@/assets/landing/channel-market.webp';
 import Logo from '@/components/modules/logo';
 import { SiteBanners } from '@/components/site-banners';
 import { Button } from '@/components/ui/button';
