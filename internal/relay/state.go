@@ -14,6 +14,7 @@ import (
 	"github.com/alvindingpeng/switchyard/internal/alert"
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
+	"github.com/alvindingpeng/switchyard/internal/telemetry"
 	"github.com/alvindingpeng/switchyard/internal/ratelimit"
 	"github.com/charmbracelet/log"
 	"github.com/looplj/axonhub/llm"
@@ -91,6 +92,9 @@ type RequestState struct {
 	apiKeyID              int     // 发起请求的 API Key ID, 用于请求完成后的归属统计。
 	orgID                 uint    // 发起请求的 API Key 归属组织 ID, 0 表示个人账户计费。
 	discountRatio         float64 // 批处理折扣倍率(0..1, 0 表示按订阅/默认 1.0)。
+	cacheHit              bool    // 是否命中响应缓存。
+	cachePriceRatio       float64 // 缓存命中计费倍率(0..1)。
+	cacheOriginalUserCost float64 // 缓存命中的原始用户价(用于估算平台节省)。
 	routeDecision         model.RelayRouteDecision
 	roundItemID           int                  // 最新一轮的分组成员 ID, 供尝试记录落库。
 	roundTiming           model.UpstreamTiming // 最新一轮上游请求的连接耗时分解, 由 setRoundTiming 在每轮结束时写入。
@@ -889,21 +893,55 @@ func (r *RequestState) settleBillingLocked(usage *llm.Usage) {
 	if r.targetKind == model.MediaKindText && r.UsageSource == "estimated" {
 		record.PriceSource = "channel_model_estimated"
 	}
-	// Apply subscription discount (personal accounts) or batch inference discount (e.g. 0.5).
-	effectiveDiscount := 1.0
-	if r.orgID == 0 {
-		if sub := op.ActiveSubscriptionDiscount(context.Background(), r.UserID); sub > 0 && sub < effectiveDiscount {
-			effectiveDiscount = sub
+	if r.cacheHit {
+		ratio := r.cachePriceRatio
+		if ratio <= 0 || ratio > 1 {
+			ratio = 0.2
 		}
-	}
-	if r.discountRatio > 0 && r.discountRatio < effectiveDiscount {
-		effectiveDiscount = r.discountRatio
-	}
-	if effectiveDiscount < 1.0 {
-		userCost *= effectiveDiscount
+		orig := r.cacheOriginalUserCost
+		if orig <= 0 {
+			orig = userCost
+		}
+		userCost = orig * ratio
+		ownerRevenue = 0
+		record.PriceSource = "response_cache"
+		RecordCacheSavings(orig, userCost)
+	} else {
+		// Apply subscription discount (personal accounts) or batch inference discount (e.g. 0.5).
+		effectiveDiscount := 1.0
+		if r.orgID == 0 {
+			if sub := op.ActiveSubscriptionDiscount(context.Background(), r.UserID); sub > 0 && sub < effectiveDiscount {
+				effectiveDiscount = sub
+			}
+		}
+		if r.discountRatio > 0 && r.discountRatio < effectiveDiscount {
+			effectiveDiscount = r.discountRatio
+		}
+		if effectiveDiscount < 1.0 {
+			userCost *= effectiveDiscount
+		}
 	}
 	record.UserCost = userCost
 	record.OwnerRevenue = ownerRevenue
+	telemetry.Emit(telemetry.TraceEvent{
+		RequestID:    r.ID,
+		UserID:       r.UserID,
+		OrgID:        r.orgID,
+		APIKeyID:     r.apiKeyID,
+		Model:        r.Model,
+		TargetModel:  r.TargetModel,
+		Channel:      r.TargetChannelCode,
+		Status:       string(r.Status),
+		CacheHit:     r.cacheHit,
+		InputTokens:  read,
+		OutputTokens: output,
+		UserCost:     userCost,
+		LatencyMs:    r.Duration.Milliseconds(),
+		FirstTokenMs: r.FirstTokenDuration.Milliseconds(),
+		StartedAt:    r.StartedAt,
+		EndedAt:      time.Now(),
+		ErrorMsg:     r.Error,
+	})
 	if settleErr := op.BillingSettle(reservationID, record); settleErr == nil {
 		// 已确认结算完成, 清掉本进程登记。
 		markHandled()

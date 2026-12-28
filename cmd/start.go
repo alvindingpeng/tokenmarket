@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alvindingpeng/switchyard/internal/alert"
+	"github.com/alvindingpeng/switchyard/internal/cluster"
 	"github.com/alvindingpeng/switchyard/internal/conf"
 	"github.com/alvindingpeng/switchyard/internal/db"
 	"github.com/alvindingpeng/switchyard/internal/op"
@@ -70,6 +71,10 @@ var startCmd = &cobra.Command{
 		}
 		log.Infof("database init complete in %s", time.Since(dbStarted).Round(time.Millisecond))
 		shutdown.Register("db.Close", db.Close)
+
+		cluster.Init(context.Background())
+		shutdown.Register("cluster.Close", cluster.Close)
+		task.LeaderGuard = cluster.IsLeader
 
 		// 既有明文原子幂等迁移: 存量明文凭据就地包进信封(重复启动零写入);
 		// 存量信封打不开(主密钥配错/keyID 不符)在这里 fail closed, 不带错误密钥继续跑。

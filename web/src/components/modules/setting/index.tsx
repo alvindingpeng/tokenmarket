@@ -22,6 +22,7 @@ const SettingBilling = lazy(() => import('./Billing').then((m) => ({ default: m.
 const SettingTierPolicies = lazy(() => import('./TierPolicies').then((m) => ({ default: m.SettingTierPolicies })));
 const SettingBackup = lazy(() => import('./Backup').then((m) => ({ default: m.SettingBackup })));
 const SettingChannel = lazy(() => import('./Channel').then((m) => ({ default: m.SettingChannel })));
+const SettingScalePlatform = lazy(() => import('./ScalePlatform').then((m) => ({ default: m.SettingScalePlatform })));
 const SettingPayment = lazy(() => import('./Payment').then((m) => ({ default: m.SettingPayment })));
 const SettingReferral = lazy(() => import('./ReferralSetting').then((m) => ({ default: m.SettingReferral })));
 const SettingQuotaPacks = lazy(() => import('./QuotaPacksAdmin').then((m) => ({ default: m.SettingQuotaPacks })));
@@ -47,6 +48,7 @@ const SETTING_CARDS: Record<SettingCardID, () => ReactNode> = {
     tierPolicies: () => <SettingTierPolicies />,
     backup: () => <SettingBackup />,
     channel: () => <SettingChannel />,
+    scalePlatform: () => <SettingScalePlatform />,
 };
 
 // SETTING_VIEW_IMPORTS 管理视图的懒加载入口; 既用于渲染, 也用于切分组前预加载。

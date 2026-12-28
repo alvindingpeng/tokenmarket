@@ -229,6 +229,7 @@ func TestTaskNamesAndDefinitionsInSync(t *testing.T) {
 		TaskPluginDailyCheckin,
 		TaskPluginHostWatchdog,
 		TaskDBOptimize,
+		TaskSpendAnomaly,
 	}
 
 	tasksMu.Lock()

@@ -1,6 +1,7 @@
 package task
 
 import (
+	"context"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,8 @@ const taskAlertAfter = 3
 var (
 	OnTaskFailure   func(name string, consecutive int, reason string)
 	OnTaskRecovered func(name string, consecutive int)
+	// LeaderGuard restricts scheduled task execution to the active cluster leader when set.
+	LeaderGuard func() bool
 )
 
 // Spec 一个任务的可重复装配说明: 间隔怎么算、要不要启动即跑、任务体。
@@ -74,11 +77,27 @@ var (
 	specs      = make(map[string]Spec)
 	tasksMu    sync.Mutex
 	running    bool // RUN 是否已执行: 决定 Define 自己起 goroutine 还是留给 RUN
-	stopped    atomic.Bool
-	stoppedCh  = make(chan struct{})
-	activeRuns sync.WaitGroup
-	inFlight   atomic.Int64
+	stopped         atomic.Bool
+	stoppedCh       = make(chan struct{})
+	schedulerCtx    context.Context
+	schedulerCancel context.CancelFunc
+	activeRuns      sync.WaitGroup
+	inFlight        atomic.Int64
 )
+
+func init() {
+	schedulerCtx, schedulerCancel = context.WithCancel(context.Background())
+}
+
+// Context returns the scheduler root context, cancelled immediately when StopAndWait begins.
+func Context() context.Context {
+	tasksMu.Lock()
+	defer tasksMu.Unlock()
+	if schedulerCtx == nil {
+		schedulerCtx, schedulerCancel = context.WithCancel(context.Background())
+	}
+	return schedulerCtx
+}
 
 // Register 注册一个定时任务(固定间隔, 兼容旧调用)。
 // runOnStart: 是否在启动时立即执行一次。
@@ -217,6 +236,9 @@ func StopAndWait(timeout time.Duration) bool {
 	tasksMu.Lock()
 	if !stopped.Load() {
 		stopped.Store(true)
+		if schedulerCancel != nil {
+			schedulerCancel()
+		}
 		close(stoppedCh)
 		for _, entry := range tasks {
 			entry.stop()
@@ -250,6 +272,10 @@ func InFlight() int { return int(inFlight.Load()) }
 func startRun(entry *taskEntry) {
 	tasksMu.Lock()
 	if stopped.Load() {
+		tasksMu.Unlock()
+		return
+	}
+	if LeaderGuard != nil && !LeaderGuard() {
 		tasksMu.Unlock()
 		return
 	}

@@ -73,7 +73,7 @@ func Init() {
 		Interval:   hoursInterval(model.SettingKeyModelInfoUpdateInterval, 24),
 		RunOnStart: true,
 		Fn: func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), 85*time.Second)
+			ctx, cancel := context.WithTimeout(Context(), 85*time.Second)
 			defer cancel()
 			result, err := price.SyncModelCatalog(ctx)
 			if err != nil {
@@ -89,7 +89,7 @@ func Init() {
 		Name:     TaskStatsSave,
 		Interval: minutesInterval(model.SettingKeyStatsSaveInterval, 10),
 		Fn: func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			ctx, cancel := context.WithTimeout(Context(), 2*time.Minute)
 			defer cancel()
 			if err := op.StatsSaveDB(ctx); err != nil {
 				log.Errorf("stats save db error: %v", err)
@@ -113,7 +113,7 @@ func Init() {
 		Interval:   fixedInterval(24 * time.Hour),
 		RunOnStart: true,
 		Fn: func() error {
-			_, err := op.ReconcileRun(context.Background(), 1)
+			_, err := op.ReconcileRun(Context(), 1)
 			return err
 		},
 	})

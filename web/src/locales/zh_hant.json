@@ -865,6 +865,60 @@
         "oidcNamePlaceholder": "按鈕顯示名稱（如 企業飛書 / Okta）",
         "autoOrgDomains": "允許自動加入組織的郵箱網域（逗號分隔，如 company.com）"
       }
+    },
+    "scalePlatform": {
+      "title": "規模化與平台能力",
+      "description": "回應快取、全鏈路可觀測性、高可用叢集狀態與託管 MCP 閘道。",
+      "saved": "已儲存",
+      "secretConfigured": "已設定（留空保持不變）",
+      "tabs": {
+        "cache": "回應快取",
+        "obs": "可觀測性",
+        "ha": "高可用叢集",
+        "mcp": "MCP 閘道"
+      },
+      "cache": {
+        "enabled": "啟用回應快取（temperature=0 或請求頭 X-Switchyard-Cache: true）",
+        "semantic": "啟用語義正規化比對（忽略大小寫/標點/多餘空白）",
+        "ttl": "TTL（秒）",
+        "maxEntries": "最大條目數",
+        "priceRatio": "命中計費倍率 (0-1)",
+        "entries": "快取條目",
+        "hitMiss": "命中 / 未命中",
+        "saved": "累計節省上游",
+        "clear": "清空快取",
+        "cleared": "快取已清空"
+      },
+      "obs": {
+        "test": "測試",
+        "testOk": "測試事件傳送成功",
+        "sinkTitle": "日誌匯出 (ClickHouse / S3 / Webhook)",
+        "dropped": "丟棄",
+        "queue": "佇列"
+      },
+      "ha": {
+        "instance": "實例 ID",
+        "dialect": "資料庫方言",
+        "role": "節點角色",
+        "leader": "Leader 主節點",
+        "follower": "Follower 從節點",
+        "mode": "部署模式",
+        "multiNode": "多實例叢集",
+        "singleNode": "單節點",
+        "connected": "已連線",
+        "disconnected": "未連線",
+        "disabled": "未設定",
+        "lease": "租約時長",
+        "hint": "在 config.json 設定 database.type=postgres、redis.addr 與 cluster.enabled=true 即可開啟多實例主節點選舉與零停機滾動發佈（/readyz）。"
+      },
+      "mcp": {
+        "name": "服務名稱",
+        "created": "MCP 服務已建立",
+        "empty": "暫未新增託管 MCP 服務。",
+        "synced": "工具清單同步成功",
+        "copied": "MCP 設定已複製",
+        "copyFailed": "複製失敗"
+      }
     }
   },
   "group": {

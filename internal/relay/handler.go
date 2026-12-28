@@ -323,6 +323,39 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			return
 		}
 
+		// 响应缓存 (Phase 3): 仅对非流式/非媒体/非 multipart 且 temperature=0(或显式请求头开启)生效。
+		var cacheKey string
+		if responseCacheEnabled() && !metadata.Streaming && !isMultipart && !isMediaProtocol(requestProtocol) {
+			scope := strconv.FormatUint(uint64(keyUserID), 10)
+			if request.orgID > 0 {
+				scope = "org:" + strconv.FormatUint(uint64(request.orgID), 10)
+			}
+			if key, eligible := ComputeCacheKey(scope, metadata.Model, requestProtocol, raw.Body, c.Request.Header, responseCacheSemanticEnabled()); eligible {
+				cacheKey = key
+				if hit, ok := ResponseCacheGet(cacheKey); ok {
+					request.cacheHit = true
+					request.cachePriceRatio = responseCachePriceRatio()
+					request.cacheOriginalUserCost = hit.UserCost
+					request.targetSupplyPrice = hit.SupplyPrice
+					request.targetOwnerID = keyUserID
+					request.TargetModel = hit.TargetModel
+					request.TargetChannelCode = "cache"
+					request.markSucceeded(string(hit.Body), hit.Usage)
+					ct := hit.ContentType
+					if ct == "" {
+						ct = "application/json"
+					}
+					c.Header("X-Cache", "HIT")
+					c.Header("X-Request-Id", strconv.FormatUint(request.ID, 10))
+					c.Header("X-Switchyard-Channel", "cache")
+					c.Header("X-Switchyard-Model", hit.TargetModel)
+					c.Data(http.StatusOK, ct, hit.Body)
+					return
+				}
+				c.Header("X-Cache", "MISS")
+			}
+		}
+
 		failedItemID := 0 // 当前累计连续失败次数的成员 ID。
 		failures := 0     // 该成员包含首次请求的连续失败次数。
 		totalAttempts := 0
@@ -1508,6 +1541,20 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				}
 				if n > 0 {
 					request.markCommitted(false)
+				}
+				if cacheKey != "" && err == nil && len(outBody) > 0 && len(outBody) <= 4<<20 {
+					markup := op.ChannelMarkupFor(channel.ID)
+					userPrice := channelModel.SupplyPrice.Scale(markup)
+					inTok, outTok, crTok, cwTok := usageBuckets(result.usage)
+					ResponseCacheSet(cacheKey, CachedResponse{
+						Body:        slices.Clone(outBody),
+						ContentType: c.Writer.Header().Get("Content-Type"),
+						Usage:       result.usage,
+						UserCost:    userPrice.Cost(inTok, outTok, crTok, cwTok),
+						TargetModel: channelModel.Name,
+						SupplyPrice: channelModel.SupplyPrice,
+						UserPrice:   userPrice,
+					}, responseCacheTTL(), responseCacheMaxEntries())
 				}
 				if err != nil {
 					if ctx.Err() != nil {

@@ -160,6 +160,29 @@ export const SettingKey = {
     OAuthOIDCClientSecret: 'oauth.oidc.client_secret',
     OAuthOIDCScopes: 'oauth.oidc.scopes',
     OAuthOIDCAutoOrgDomains: 'oauth.oidc.auto_org_domains',
+
+    // Phase 3: 响应缓存
+    ResponseCacheEnabled: 'response_cache_enabled',
+    ResponseCacheTTLSeconds: 'response_cache_ttl_seconds',
+    ResponseCacheMaxEntries: 'response_cache_max_entries',
+    ResponseCachePriceRatio: 'response_cache_price_ratio',
+    ResponseCacheSemantic: 'response_cache_semantic_enabled',
+
+    // Phase 3: 可观测性 (OTel / Langfuse / Log Sink)
+    OTelEnabled: 'otel_enabled',
+    OTelEndpoint: 'otel_endpoint',
+    OTelHeaders: 'otel_headers',
+    OTelServiceName: 'otel_service_name',
+    OTelSampleRatio: 'otel_sample_ratio',
+    LangfuseEnabled: 'langfuse_enabled',
+    LangfuseHost: 'langfuse_host',
+    LangfusePublicKey: 'langfuse_public_key',
+    LangfuseSecretKey: 'langfuse_secret_key',
+    LogSinkEnabled: 'log_sink_enabled',
+    LogSinkType: 'log_sink_type',
+    LogSinkEndpoint: 'log_sink_endpoint',
+    LogSinkAuth: 'log_sink_auth',
+    LogSinkBucket: 'log_sink_bucket',
 } as const;
 
 /**

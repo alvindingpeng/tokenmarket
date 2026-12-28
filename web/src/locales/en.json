@@ -865,6 +865,60 @@
         "oidcNamePlaceholder": "Button label (e.g. Okta / Feishu)",
         "autoOrgDomains": "Auto-join org email domains (comma-separated, e.g. company.com)"
       }
+    },
+    "scalePlatform": {
+      "title": "Scale & Platform",
+      "description": "Response cache, observability exporters, HA cluster status, and hosted MCP gateway.",
+      "saved": "Saved",
+      "secretConfigured": "Configured (leave blank to keep)",
+      "tabs": {
+        "cache": "Cache",
+        "obs": "Observability",
+        "ha": "HA Cluster",
+        "mcp": "MCP Gateway"
+      },
+      "cache": {
+        "enabled": "Enable response cache (temperature=0 or X-Switchyard-Cache: true)",
+        "semantic": "Enable semantic normalization (ignore case, punctuation, extra spaces)",
+        "ttl": "TTL (sec)",
+        "maxEntries": "Max entries",
+        "priceRatio": "Hit price ratio (0-1)",
+        "entries": "Entries",
+        "hitMiss": "Hits / Misses",
+        "saved": "Upstream saved",
+        "clear": "Clear cache",
+        "cleared": "Cache cleared"
+      },
+      "obs": {
+        "test": "Test",
+        "testOk": "Test event delivered",
+        "sinkTitle": "Log sink (ClickHouse / S3 / Webhook)",
+        "dropped": "Dropped",
+        "queue": "Queue"
+      },
+      "ha": {
+        "instance": "Instance ID",
+        "dialect": "DB dialect",
+        "role": "Role",
+        "leader": "Leader",
+        "follower": "Follower",
+        "mode": "Mode",
+        "multiNode": "Multi-instance cluster",
+        "singleNode": "Standalone",
+        "connected": "Connected",
+        "disconnected": "Disconnected",
+        "disabled": "Disabled",
+        "lease": "Lease",
+        "hint": "Configure database.type=postgres, redis.addr, and cluster.enabled=true in config.json for multi-instance leader election and /readyz rolling deploys."
+      },
+      "mcp": {
+        "name": "Server name",
+        "created": "MCP server created",
+        "empty": "No hosted MCP servers configured yet.",
+        "synced": "Tools synced",
+        "copied": "MCP config copied",
+        "copyFailed": "Copy failed"
+      }
     }
   },
   "group": {

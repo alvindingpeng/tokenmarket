@@ -77,12 +77,28 @@ type Secret struct {
 	KeyID   string `mapstructure:"key_id"`   // 可选显式密钥 ID; 留空按密钥材料派生(共享 KEK 的实例自动一致)。
 }
 
+type RedisConfig struct {
+	Addr      string `mapstructure:"addr"`
+	Password  string `mapstructure:"password"`
+	DB        int    `mapstructure:"db"`
+	KeyPrefix string `mapstructure:"key_prefix"`
+}
+
+type ClusterConfig struct {
+	Enabled            bool   `mapstructure:"enabled"`
+	InstanceID         string `mapstructure:"instance_id"`
+	LeaderLeaseSeconds int    `mapstructure:"leader_lease_seconds"`
+	DrainDelaySeconds  int    `mapstructure:"drain_delay_seconds"`
+}
+
 type Config struct {
-	Server   Server   `mapstructure:"server"`
-	Log      Log      `mapstructure:"log"`
-	Database Database `mapstructure:"database"`
-	Backup   Backup   `mapstructure:"backup"`
-	Secret   Secret   `mapstructure:"secret"`
+	Server   Server        `mapstructure:"server"`
+	Log      Log           `mapstructure:"log"`
+	Database Database      `mapstructure:"database"`
+	Backup   Backup        `mapstructure:"backup"`
+	Secret   Secret        `mapstructure:"secret"`
+	Redis    RedisConfig   `mapstructure:"redis"`
+	Cluster  ClusterConfig `mapstructure:"cluster"`
 }
 
 var AppConfig Config

@@ -865,6 +865,60 @@
         "oidcNamePlaceholder": "按钮显示名称（如 企业飞书 / Okta）",
         "autoOrgDomains": "允许自动加入组织的邮箱域名（逗号分隔，如 company.com）"
       }
+    },
+    "scalePlatform": {
+      "title": "规模化与平台能力",
+      "description": "响应缓存、全链路可观测性、高可用集群状态与托管 MCP 网关。",
+      "saved": "已保存",
+      "secretConfigured": "已配置（留空保持不变）",
+      "tabs": {
+        "cache": "响应缓存",
+        "obs": "可观测性",
+        "ha": "高可用集群",
+        "mcp": "MCP 网关"
+      },
+      "cache": {
+        "enabled": "启用响应缓存（temperature=0 或请求头 X-Switchyard-Cache: true）",
+        "semantic": "启用语义规范化匹配（忽略大小写/标点/多余空格）",
+        "ttl": "TTL（秒）",
+        "maxEntries": "最大条目数",
+        "priceRatio": "命中计费倍率 (0-1)",
+        "entries": "缓存条目",
+        "hitMiss": "命中 / 未命中",
+        "saved": "累计节省上游",
+        "clear": "清空缓存",
+        "cleared": "缓存已清空"
+      },
+      "obs": {
+        "test": "测试",
+        "testOk": "测试事件发送成功",
+        "sinkTitle": "日志导出 (ClickHouse / S3 / Webhook)",
+        "dropped": "丢弃",
+        "queue": "队列"
+      },
+      "ha": {
+        "instance": "实例 ID",
+        "dialect": "数据库方言",
+        "role": "节点角色",
+        "leader": "Leader 主节点",
+        "follower": "Follower 从节点",
+        "mode": "部署模式",
+        "multiNode": "多实例集群",
+        "singleNode": "单节点",
+        "connected": "已连接",
+        "disconnected": "未连接",
+        "disabled": "未配置",
+        "lease": "租约时长",
+        "hint": "在 config.json 配置 database.type=postgres、redis.addr 与 cluster.enabled=true 即可开启多实例主节点选举与零停机滚动发布（/readyz）。"
+      },
+      "mcp": {
+        "name": "服务名称",
+        "created": "MCP 服务已创建",
+        "empty": "暂未添加托管 MCP 服务。",
+        "synced": "工具清单同步成功",
+        "copied": "MCP 配置已复制",
+        "copyFailed": "复制失败"
+      }
     }
   },
   "group": {

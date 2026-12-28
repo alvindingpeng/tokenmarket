@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alvindingpeng/switchyard/internal/cluster"
 	"github.com/alvindingpeng/switchyard/internal/conf"
 	"github.com/alvindingpeng/switchyard/internal/db"
 	"github.com/alvindingpeng/switchyard/internal/op"
@@ -22,6 +23,8 @@ var processStartedAt = time.Now()
 func init() {
 	router.NewGroupRouter("/healthz").
 		AddRoute(router.NewRoute("", http.MethodGet).Handle(healthzProbe))
+	router.NewGroupRouter("/readyz").
+		AddRoute(router.NewRoute("", http.MethodGet).Handle(readyzProbe))
 	router.NewGroupRouter("/metrics").
 		AddRoute(router.NewRoute("", http.MethodGet).Handle(prometheusMetrics))
 }
@@ -42,6 +45,32 @@ func healthzProbe(c *gin.Context) {
 		"version":         conf.Version,
 		"db":              dbStatus,
 		"active_requests": relay.ActiveCount(),
+	})
+}
+
+// readyzProbe 就绪探针: 优雅停机排空期返回 503，便于负载均衡提前摘流实现零停机发布。
+func readyzProbe(c *gin.Context) {
+	if cluster.IsDraining() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"status":      "draining",
+			"instance_id": cluster.InstanceID(),
+			"version":     conf.Version,
+		})
+		return
+	}
+	if sqlDB, err := db.GetDB().DB(); err != nil || sqlDB.Ping() != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"status":      "degraded",
+			"instance_id": cluster.InstanceID(),
+			"version":     conf.Version,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":      "ready",
+		"instance_id": cluster.InstanceID(),
+		"leader":      cluster.IsLeader(),
+		"version":     conf.Version,
 	})
 }
 

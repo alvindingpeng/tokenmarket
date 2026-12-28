@@ -7,12 +7,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alvindingpeng/switchyard/internal/cluster"
 	"github.com/alvindingpeng/switchyard/internal/conf"
 	"github.com/alvindingpeng/switchyard/internal/relay"
 	_ "github.com/alvindingpeng/switchyard/internal/server/handlers"
 	"github.com/alvindingpeng/switchyard/internal/server/middleware"
 	"github.com/alvindingpeng/switchyard/internal/server/resp"
 	"github.com/alvindingpeng/switchyard/internal/server/router"
+	"github.com/alvindingpeng/switchyard/internal/telemetry"
 	"github.com/alvindingpeng/switchyard/static"
 	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
@@ -95,6 +97,7 @@ func Start() error {
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	batchWorkerStop = workerCancel
 	relay.StartBatchWorker(workerCtx)
+	telemetry.Start(workerCtx)
 	// 协程持有 srv 本身而不是去读包级变量: 包级变量会在停服时就地清空。
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -149,6 +152,11 @@ const shutdownGrace = 30 * time.Second
 // 用 Shutdown 而不是 Close —— 后者直接断开所有连接(含正在传输的 SSE),
 // 用户看到的是"回答突然中断", 而服务端日志里没有任何错误可查。
 func Close() error {
+	cluster.SetDraining(true)
+	if delay := conf.AppConfig.Cluster.DrainDelaySeconds; delay > 0 {
+		time.Sleep(time.Duration(delay) * time.Second)
+	}
+	telemetry.Stop()
 	if batchWorkerStop != nil {
 		batchWorkerStop()
 		batchWorkerStop = nil

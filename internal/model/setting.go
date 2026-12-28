@@ -245,6 +245,29 @@ const (
 	SettingOAuthOIDCScopes         SettingKey = "oauth.oidc.scopes"
 	SettingOAuthOIDCAutoOrgDomains SettingKey = "oauth.oidc.auto_org_domains"
 
+	// 响应缓存 (Phase 3)
+	SettingKeyResponseCacheEnabled    SettingKey = "response_cache_enabled"
+	SettingKeyResponseCacheTTLSeconds SettingKey = "response_cache_ttl_seconds"
+	SettingKeyResponseCacheMaxEntries SettingKey = "response_cache_max_entries"
+	SettingKeyResponseCachePriceRatio SettingKey = "response_cache_price_ratio"
+	SettingKeyResponseCacheSemantic   SettingKey = "response_cache_semantic_enabled"
+
+	// 可观测性: OpenTelemetry / Langfuse / ClickHouse & S3 日志导出 (Phase 3)
+	SettingKeyOTelEnabled       SettingKey = "otel_enabled"
+	SettingKeyOTelEndpoint      SettingKey = "otel_endpoint"
+	SettingKeyOTelHeaders       SettingKey = "otel_headers"
+	SettingKeyOTelServiceName   SettingKey = "otel_service_name"
+	SettingKeyOTelSampleRatio   SettingKey = "otel_sample_ratio"
+	SettingKeyLangfuseEnabled   SettingKey = "langfuse_enabled"
+	SettingKeyLangfuseHost      SettingKey = "langfuse_host"
+	SettingKeyLangfusePublicKey SettingKey = "langfuse_public_key"
+	SettingKeyLangfuseSecretKey SettingKey = "langfuse_secret_key"
+	SettingKeyLogSinkEnabled    SettingKey = "log_sink_enabled"
+	SettingKeyLogSinkType       SettingKey = "log_sink_type"
+	SettingKeyLogSinkEndpoint   SettingKey = "log_sink_endpoint"
+	SettingKeyLogSinkAuth       SettingKey = "log_sink_auth"
+	SettingKeyLogSinkBucket     SettingKey = "log_sink_bucket"
+
 	// 内部键: 只存库不出任何读取接口, 也不进备份。
 	SettingKeyAuthSecret SettingKey = "auth_secret"
 )
@@ -277,7 +300,10 @@ func IsSecretSetting(key SettingKey) bool {
 		key == SettingOAuthGitHubClientSecret ||
 		key == SettingOAuthGoogleClientSecret ||
 		key == SettingOAuthLinuxDOClientSecret ||
-		key == SettingOAuthOIDCClientSecret
+		key == SettingOAuthOIDCClientSecret ||
+		key == SettingKeyOTelHeaders ||
+		key == SettingKeyLangfuseSecretKey ||
+		key == SettingKeyLogSinkAuth
 }
 
 // SettingNeedsAtRestEncryption 是需要落库加密(信封加密)的设置键: 密钥类与内部键都是真秘密
@@ -485,6 +511,29 @@ func DefaultSettings() []Setting {
 		{Key: SettingOAuthOIDCClientSecret, Value: ""},
 		{Key: SettingOAuthOIDCScopes, Value: "openid email profile"},
 		{Key: SettingOAuthOIDCAutoOrgDomains, Value: ""},
+
+		// Phase 3: 响应缓存
+		{Key: SettingKeyResponseCacheEnabled, Value: "false"},
+		{Key: SettingKeyResponseCacheTTLSeconds, Value: "3600"},
+		{Key: SettingKeyResponseCacheMaxEntries, Value: "2000"},
+		{Key: SettingKeyResponseCachePriceRatio, Value: "0.2"},
+		{Key: SettingKeyResponseCacheSemantic, Value: "false"},
+
+		// Phase 3: 可观测性 (OTel / Langfuse / Log Sink)
+		{Key: SettingKeyOTelEnabled, Value: "false"},
+		{Key: SettingKeyOTelEndpoint, Value: ""},
+		{Key: SettingKeyOTelHeaders, Value: ""},
+		{Key: SettingKeyOTelServiceName, Value: "switchyard"},
+		{Key: SettingKeyOTelSampleRatio, Value: "1.0"},
+		{Key: SettingKeyLangfuseEnabled, Value: "false"},
+		{Key: SettingKeyLangfuseHost, Value: "https://cloud.langfuse.com"},
+		{Key: SettingKeyLangfusePublicKey, Value: ""},
+		{Key: SettingKeyLangfuseSecretKey, Value: ""},
+		{Key: SettingKeyLogSinkEnabled, Value: "false"},
+		{Key: SettingKeyLogSinkType, Value: "clickhouse"},
+		{Key: SettingKeyLogSinkEndpoint, Value: ""},
+		{Key: SettingKeyLogSinkAuth, Value: ""},
+		{Key: SettingKeyLogSinkBucket, Value: ""},
 	}
 }
 
