@@ -21,6 +21,11 @@ export interface APIKeyFormState {
     quota_input_tokens?: number;
     quota_output_tokens?: number;
     quota_reset_hour?: number;
+    allowed_ips?: string[];
+    model_mapping?: Record<string, string>;
+    rpm?: number;
+    tpm?: number;
+    concurrent?: number;
 }
 
 /** 创建载荷: 只送可编辑字段, 密钥值留给后端生成并一次性返回。 */
@@ -60,6 +65,11 @@ export function toAPIKeyCreatePayload(form: APIKeyFormState): APIKeyCreatePayloa
         quota_input_tokens: form.quota_input_tokens ?? 0,
         quota_output_tokens: form.quota_output_tokens ?? 0,
         quota_reset_hour: form.quota_reset_hour ?? 0,
+        allowed_ips: form.allowed_ips ?? [],
+        model_mapping: form.model_mapping ?? {},
+        rpm: form.rpm ?? 0,
+        tpm: form.tpm ?? 0,
+        concurrent: form.concurrent ?? 0,
     };
 }
 

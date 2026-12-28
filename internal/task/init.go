@@ -608,6 +608,18 @@ func Init() {
 			return op.DatabaseOptimize(ctx)
 		},
 	})
+
+	// 异常消费检测：每 5 分钟对比近 1 小时与 7 日基线消费，触发告警或自动冻结 Key。
+	Define(Spec{
+		Name:       TaskSpendAnomaly,
+		Interval:   fixedInterval(5 * time.Minute),
+		RunOnStart: false,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			return op.SpendAnomalyCheckRun(ctx)
+		},
+	})
 }
 
 // fixedInterval 固定周期。

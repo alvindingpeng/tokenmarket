@@ -197,6 +197,35 @@ const (
 	SettingKeyQualityWeightLatency SettingKey = "quality_weight_latency" // 质量评分延迟权重(0-100), 默认 35。
 	SettingKeyQualityWeightUptime  SettingKey = "quality_weight_uptime"  // 质量评分可用性权重(0-100), 默认 25。
 
+	// 内容安全网关 (Phase 1)
+	SettingKeyGuardEnabled          SettingKey = "guard_enabled"
+	SettingKeyGuardCheckOutput      SettingKey = "guard_check_output"
+	SettingKeyGuardDefaultAction    SettingKey = "guard_default_action"
+	SettingKeyGuardExemptAdmin      SettingKey = "guard_exempt_admin"
+	SettingKeyGuardExternalProvider SettingKey = "guard_external_provider"
+	SettingKeyGuardExternalURL      SettingKey = "guard_external_url"
+	SettingKeyGuardExternalAPIKey   SettingKey = "guard_external_api_key"
+	SettingKeyGuardExternalModel    SettingKey = "guard_external_model"
+
+	// 注册与登录防刷 (Phase 1)
+	SettingKeyTurnstileEnabled          SettingKey = "turnstile_enabled"
+	SettingKeyTurnstileSiteKey          SettingKey = "turnstile_site_key"
+	SettingKeyTurnstileSecretKey        SettingKey = "turnstile_secret_key"
+	SettingKeyRegisterEmailAllowDomains SettingKey = "register_email_allow_domains"
+	SettingKeyRegisterEmailBlockDomains SettingKey = "register_email_block_domains"
+	SettingKeyRegisterIPHourlyLimit     SettingKey = "register_ip_hourly_limit"
+	SettingKeyRegisterIPDailyLimit      SettingKey = "register_ip_daily_limit"
+	SettingKeyReferralBlockSameIP       SettingKey = "referral_block_same_ip"
+
+	// 异常消费检测 (Phase 1)
+	SettingKeyAnomalyDetectEnabled   SettingKey = "anomaly_detect_enabled"
+	SettingKeyAnomalySpikeMultiplier SettingKey = "anomaly_spike_multiplier"
+	SettingKeyAnomalyHourlyThreshold SettingKey = "anomaly_hourly_threshold"
+	SettingKeyAnomalyAutoFreezeKey   SettingKey = "anomaly_auto_freeze_key"
+
+	// 本地 Tokenizer 兜底计费 (Phase 1)
+	SettingKeyUsageEstimateFallback SettingKey = "usage_estimate_fallback_enabled"
+
 	// 内部键: 只存库不出任何读取接口, 也不进备份。
 	SettingKeyAuthSecret SettingKey = "auth_secret"
 )
@@ -223,7 +252,9 @@ func IsSecretSetting(key SettingKey) bool {
 		key == SettingKeyStripeWebhook ||
 		key == SettingKeyCreemAPIKey ||
 		key == SettingKeyCreemWebhook ||
-		key == SettingKeyGeminiOAuthClientSecret
+		key == SettingKeyGeminiOAuthClientSecret ||
+		key == SettingKeyGuardExternalAPIKey ||
+		key == SettingKeyTurnstileSecretKey
 }
 
 // SettingNeedsAtRestEncryption 是需要落库加密(信封加密)的设置键: 密钥类与内部键都是真秘密
@@ -328,6 +359,28 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyLogRetentionDays, Value: "7"},                                     // 日志留存 7 天
 		{Key: SettingKeyLogArchiveEnabled, Value: "true"},                                 // 清理前先归档
 		{Key: SettingKeyLogStoreBody, Value: "true"},                                      // 默认保存正文
+		// Phase 1: 风控与合规底座
+		{Key: SettingKeyGuardEnabled, Value: "false"},
+		{Key: SettingKeyGuardCheckOutput, Value: "false"},
+		{Key: SettingKeyGuardDefaultAction, Value: "block"},
+		{Key: SettingKeyGuardExemptAdmin, Value: "true"},
+		{Key: SettingKeyGuardExternalProvider, Value: ""},
+		{Key: SettingKeyGuardExternalURL, Value: ""},
+		{Key: SettingKeyGuardExternalAPIKey, Value: ""},
+		{Key: SettingKeyGuardExternalModel, Value: "omni-moderation-latest"},
+		{Key: SettingKeyTurnstileEnabled, Value: "false"},
+		{Key: SettingKeyTurnstileSiteKey, Value: ""},
+		{Key: SettingKeyTurnstileSecretKey, Value: ""},
+		{Key: SettingKeyRegisterEmailAllowDomains, Value: ""},
+		{Key: SettingKeyRegisterEmailBlockDomains, Value: "tempmail.com,guerrillamail.com,10minutemail.com,mailinator.com,yopmail.com,sharklasers.com,trashmail.com,dispostable.com"},
+		{Key: SettingKeyRegisterIPHourlyLimit, Value: "5"},
+		{Key: SettingKeyRegisterIPDailyLimit, Value: "10"},
+		{Key: SettingKeyReferralBlockSameIP, Value: "true"},
+		{Key: SettingKeyAnomalyDetectEnabled, Value: "true"},
+		{Key: SettingKeyAnomalySpikeMultiplier, Value: "5"},
+		{Key: SettingKeyAnomalyHourlyThreshold, Value: "20"},
+		{Key: SettingKeyAnomalyAutoFreezeKey, Value: "false"},
+		{Key: SettingKeyUsageEstimateFallback, Value: "true"},
 		{Key: SettingKeyLogMaskFields, Value: ""},                                         // 默认不额外脱敏
 		{Key: SettingKeyAuditRetentionDays, Value: "180"},                                 // 审计留存 180 天(合规常见下限)
 		{Key: SettingKeyAuditArchiveEnabled, Value: "true"},                               // 清理前先归档, 避免删了才发现要查
@@ -603,9 +656,45 @@ func (s *Setting) Validate() error {
 			return fmt.Errorf("%s must be a non-negative integer (max 600000)", s.Key)
 		}
 		return nil
-	case SettingKeyLogArchiveEnabled, SettingKeyAuditArchiveEnabled, SettingKeyLogStoreBody, SettingKeyAutoBackupEnabled, SettingKeyHealthCheckEnabled, SettingKeyBackupEncrypt, SettingKeyBackupRemote, SettingKeyBillingArchiveEnabled:
+	case SettingKeyLogArchiveEnabled, SettingKeyAuditArchiveEnabled, SettingKeyLogStoreBody, SettingKeyAutoBackupEnabled, SettingKeyHealthCheckEnabled, SettingKeyBackupEncrypt, SettingKeyBackupRemote, SettingKeyBillingArchiveEnabled,
+		SettingKeyGuardEnabled, SettingKeyGuardCheckOutput, SettingKeyGuardExemptAdmin,
+		SettingKeyTurnstileEnabled, SettingKeyReferralBlockSameIP,
+		SettingKeyAnomalyDetectEnabled, SettingKeyAnomalyAutoFreezeKey,
+		SettingKeyUsageEstimateFallback:
 		if _, err := strconv.ParseBool(s.Value); err != nil {
 			return fmt.Errorf("%s must be a boolean", s.Key)
+		}
+		return nil
+	case SettingKeyGuardDefaultAction:
+		if s.Value != "block" && s.Value != "audit" {
+			return fmt.Errorf("guard default action must be block or audit")
+		}
+		return nil
+	case SettingKeyGuardExternalProvider:
+		if s.Value != "" && s.Value != "openai" {
+			return fmt.Errorf("guard external provider must be empty or openai")
+		}
+		return nil
+	case SettingKeyGuardExternalURL:
+		return validateOptionalHTTPURL(s.Value)
+	case SettingKeyRegisterIPHourlyLimit:
+		if n, err := strconv.Atoi(s.Value); err != nil || n < 0 || n > 1000 {
+			return fmt.Errorf("register IP hourly limit must be an integer between 0 and 1000")
+		}
+		return nil
+	case SettingKeyRegisterIPDailyLimit:
+		if n, err := strconv.Atoi(s.Value); err != nil || n < 0 || n > 10000 {
+			return fmt.Errorf("register IP daily limit must be an integer between 0 and 10000")
+		}
+		return nil
+	case SettingKeyAnomalySpikeMultiplier:
+		if v, err := strconv.ParseFloat(s.Value, 64); err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
+			return fmt.Errorf("anomaly spike multiplier must be a number between 0 and 100")
+		}
+		return nil
+	case SettingKeyAnomalyHourlyThreshold:
+		if v, err := strconv.ParseFloat(s.Value, 64); err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100000 {
+			return fmt.Errorf("anomaly hourly threshold must be a number between 0 and 100000")
 		}
 		return nil
 	case SettingKeyFxRateUpdateEnabled:

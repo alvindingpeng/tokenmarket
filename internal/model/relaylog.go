@@ -71,6 +71,7 @@ type RelayRequest struct {
 	RouteEvents          string            `json:"route_events" gorm:"type:text"`
 	AutoTask             string            `json:"auto_task" gorm:"size:32;default:''"` // 任务分类快照; 空表示本次请求未进入自动路由实验。
 	AutoMode             string            `json:"auto_mode" gorm:"size:16;default:''"` // shadow / active; 空表示本次请求未进入自动路由实验。
+	UsageSource          string            `json:"usage_source,omitempty" gorm:"size:16;default:''"` // upstream/空 或 estimated
 	ResponseBody         string            `json:"response_body" gorm:"type:text"`
 }
 

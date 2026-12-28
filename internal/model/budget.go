@@ -38,6 +38,7 @@ func (SpendBudget) TableName() string { return "spend_budgets" }
 // 预算周期与行为闭集。
 const (
 	BudgetPeriodDay   = "day"
+	BudgetPeriodWeek  = "week"
 	BudgetPeriodMonth = "month"
 
 	BudgetActionWarn  = "warn"
@@ -45,7 +46,9 @@ const (
 )
 
 // ValidBudgetPeriod / ValidBudgetAction 闭集校验, 创建与更新共用。
-func ValidBudgetPeriod(p string) bool { return p == BudgetPeriodDay || p == BudgetPeriodMonth }
+func ValidBudgetPeriod(p string) bool {
+	return p == BudgetPeriodDay || p == BudgetPeriodWeek || p == BudgetPeriodMonth
+}
 func ValidBudgetAction(a string) bool { return a == BudgetActionWarn || a == BudgetActionBlock }
 
 // BudgetExceeded 预算拦截错误: relay 侧与 QuotaExceeded 同样处理(直接拒绝请求)。

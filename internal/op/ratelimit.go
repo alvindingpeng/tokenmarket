@@ -70,7 +70,6 @@ func RateLimitFor(scopeType string, scopeID int, modelName string) (rpm int64, t
 // RateLimitsFor 解析某个范围生效的 RPM/TPM/并发上限。
 func RateLimitsFor(scopeType string, scopeID int, modelName string) (rpm int64, tpm int64, concurrent int64) {
 	ratePolicyMu.RLock()
-	defer ratePolicyMu.RUnlock()
 	bestScore := -1
 	for _, policy := range ratePolicyCache {
 		if !policy.Enabled {
@@ -82,7 +81,26 @@ func RateLimitsFor(scopeType string, scopeID int, modelName string) (rpm int64, 
 			rpm, tpm, concurrent = policy.RPM, policy.TPM, policy.Concurrent
 		}
 	}
+	ratePolicyMu.RUnlock()
+
+	if scopeType == model.RateScopeAPIKey && scopeID > 0 {
+		if key, ok := apiKeyCache.Get(scopeID); ok {
+			rpm = stricterLimit(rpm, key.RPM)
+			tpm = stricterLimit(tpm, key.TPM)
+			concurrent = stricterLimit(concurrent, key.Concurrent)
+		}
+	}
 	return rpm, tpm, concurrent
+}
+
+func stricterLimit(base, keyLimit int64) int64 {
+	if keyLimit <= 0 {
+		return base
+	}
+	if base <= 0 || keyLimit < base {
+		return keyLimit
+	}
+	return base
 }
 
 // RateScopeModels identifies independent counters to enforce. An all-model policy
@@ -90,7 +108,6 @@ func RateLimitsFor(scopeType string, scopeID int, modelName string) (rpm int64, 
 // when present; system defaults remain fallback per entity, not a platform cap.
 func RateScopeModels(kind string, id int, name string) []string {
 	ratePolicyMu.RLock()
-	defer ratePolicyMu.RUnlock()
 	shared, specific := false, false
 	systemShared, systemSpecific := false, false
 	for _, p := range ratePolicyCache {
@@ -112,6 +129,12 @@ func RateScopeModels(kind string, id int, name string) []string {
 			if name != "" && p.ModelName == name {
 				systemSpecific = true
 			}
+		}
+	}
+	ratePolicyMu.RUnlock()
+	if kind == model.RateScopeAPIKey && id > 0 {
+		if key, ok := apiKeyCache.Get(id); ok && (key.RPM > 0 || key.TPM > 0 || key.Concurrent > 0) {
+			shared = true
 		}
 	}
 	var result []string

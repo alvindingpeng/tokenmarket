@@ -115,6 +115,10 @@ func login(c *gin.Context) {
 		return
 	}
 	// 登录防爆破: 按 IP+账号 两个维度独立度量, 任一超限即拒绝, 避免凭据填充与 IP 绕行。
+	if err := op.VerifyTurnstile(c.Request.Context(), user.TurnstileToken, c.ClientIP()); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	keyIP := "ip:" + c.ClientIP()
 	keyUser := "u:" + user.Username
 	if retryAfter, ok := auth.LoginAllowed(keyIP); !ok {
@@ -214,10 +218,13 @@ func registerConfig(c *gin.Context) {
 	approvalRequired, _ := op.SettingGetBool(model.SettingKeyRegisterApproval)
 	// 站点文案(名称/描述/联系方式)不在这里下发: 那是 /api/v1/site/config 的职责,
 	// 两处都发同一个值只会让前端出现两个数据来源。
+	turnstileEnabled, turnstileSiteKey := op.TurnstilePublicConfig()
 	resp.Success(c, gin.H{
-		"user_enabled":      userEnabled,
-		"reseller_enabled":  resellerEnabled,
-		"approval_required": approvalRequired,
+		"user_enabled":       userEnabled,
+		"reseller_enabled":   resellerEnabled,
+		"approval_required":  approvalRequired,
+		"turnstile_enabled":  turnstileEnabled,
+		"turnstile_site_key": turnstileSiteKey,
 	})
 }
 
@@ -255,6 +262,18 @@ func register(c *gin.Context, role model.Role, switchKey model.SettingKey) {
 		resp.Error(c, http.StatusBadRequest, "invalid email")
 		return
 	}
+	if err := op.VerifyTurnstile(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := op.ValidateEmailDomain(req.Email); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := op.CheckRegisterIPRateLimit(c.ClientIP()); err != nil {
+		resp.Error(c, http.StatusTooManyRequests, err.Error())
+		return
+	}
 	if err := op.EmailCodeVerify(c.Request.Context(), req.Email, model.EmailCodePurposeRegister, req.EmailCode); err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
@@ -263,12 +282,13 @@ func register(c *gin.Context, role model.Role, switchKey model.SettingKey) {
 	if approvalRequired, _ := op.SettingGetBool(model.SettingKeyRegisterApproval); approvalRequired {
 		status = model.StatusPending
 	}
-	account, err := op.UserCreate(req.Username, req.Email, req.Password, role, status)
+	account, err := op.UserCreateWithIP(req.Username, req.Email, req.Password, role, status, c.ClientIP())
 	if err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := op.ReferralBindOnRegister(account.ID, req.InviteCode); err != nil {
+	op.RecordRegisterIP(c.ClientIP())
+	if err := op.ReferralBindOnRegisterWithIP(account.ID, req.InviteCode, c.ClientIP()); err != nil {
 		log.Warnf("referral bind failed for user %d: %v", account.ID, err)
 	}
 	resp.Success(c, gin.H{"id": account.ID, "username": account.Username, "status": account.Status})
@@ -280,6 +300,16 @@ func sendEmailCode(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
+	}
+	if err := op.VerifyTurnstile(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Purpose == model.EmailCodePurposeRegister {
+		if err := op.ValidateEmailDomain(req.Email); err != nil {
+			resp.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if err := op.EmailCodeSend(c.Request.Context(), req.Email, req.Purpose, c.ClientIP()); err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
@@ -293,6 +323,10 @@ func forgotPassword(c *gin.Context) {
 	var req model.UserForgotPassword
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	if err := op.VerifyTurnstile(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if len(req.Password) < model.PasswordMinLen {

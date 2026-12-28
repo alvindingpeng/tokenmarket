@@ -607,6 +607,10 @@ func determineAlertEvent(kind string) string {
 		return "audit_archive_failed"
 	case AlertKindFxRateStale:
 		return "fx_rate_stale"
+	case AlertKindContentGuardHit:
+		return "content_guard_hit"
+	case AlertKindSpendAnomaly:
+		return "spend_anomaly"
 	case "test":
 		return "test"
 	default:

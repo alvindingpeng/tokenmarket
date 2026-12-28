@@ -104,6 +104,11 @@ func UserList() []model.UserView {
 // UserCreate 创建账号; 角色与状态由调用方按端点语义决定, 注册端点不允许自提权。
 // email 允许为空(管理员代建的老式账号), 非空须格式合法且全库唯一。
 func UserCreate(username, email, password string, role model.Role, status model.UserStatus) (model.User, error) {
+	return UserCreateWithIP(username, email, password, role, status, "")
+}
+
+// UserCreateWithIP 创建账号并记录注册 IP(供邀请防自邀风控使用)。
+func UserCreateWithIP(username, email, password string, role model.Role, status model.UserStatus, registerIP string) (model.User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" || len(username) > 64 {
 		return model.User{}, fmt.Errorf("invalid username")
@@ -123,7 +128,14 @@ func UserCreate(username, email, password string, role model.Role, status model.
 			return model.User{}, fmt.Errorf("email already registered")
 		}
 	}
-	user := model.User{Username: username, Email: email, Password: password, Role: role, Status: status}
+	user := model.User{
+		Username:   username,
+		Email:      email,
+		Password:   password,
+		Role:       role,
+		Status:     status,
+		RegisterIP: strings.TrimSpace(registerIP),
+	}
 	if err := user.HashPassword(); err != nil {
 		return model.User{}, err
 	}

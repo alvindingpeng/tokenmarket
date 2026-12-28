@@ -38,4 +38,5 @@ const (
 	TaskPluginDailyCheckin      = "plugin_daily_checkin"       // 插件供应商渠道定时每日签到（由插件 auth.checkin 提供）。
 	TaskPluginHostWatchdog      = "plugin_host_watchdog"       // 插件宿主子进程健康巡检与异常自动拉起。
 	TaskDBOptimize              = "db_optimize"                // SQLite 低峰期 WAL 检查点与 PRAGMA optimize。
+	TaskSpendAnomaly            = "spend_anomaly"              // 每 5 分钟巡检 API Key 异常消费突增并告警/自动冻结。
 )

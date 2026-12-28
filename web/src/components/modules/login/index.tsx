@@ -12,6 +12,7 @@ import { useCountdown } from '@/hooks/useCountdown'
 import { useSiteConfig, DEFAULT_SITE_NAME } from "@/api/site"
 import { SiteBanners } from "@/components/site-banners"
 import Logo from "@/components/modules/logo"
+import { TurnstileWidget } from "@/components/turnstile-widget"
 import { ArrowLeft, KeyRound, Store, User } from "lucide-react"
 import {
   Tabs,
@@ -49,11 +50,14 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
   const autoSwitchedRef = useRef(false)
   const [trustDevice, setTrustDevice] = useState(false) // trustDevice 表示是否请求后端签发 30 天登录凭证。
   const [apiKey, setApiKey] = useState("")
+  const [turnstileToken, setTurnstileToken] = useState("")
+  const [turnstileReset, setTurnstileReset] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [registerNotice, setRegisterNotice] = useState<string | null>(null)
 
   // 注册开关由后端决定: 默认关闭, 管理员开启后登录页才出现注册入口。
   const { data: registerConfig } = useQuery(registerConfigQueryOptions)
+  const turnstileActive = Boolean(registerConfig?.turnstile_enabled && registerConfig?.turnstile_site_key)
 
   useEffect(() => {
     if (!autoSwitchedRef.current && inviteCode.trim() && registerConfig?.user_enabled) {
@@ -82,8 +86,13 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
       await sendEmailCodeMutation.mutateAsync({
         email,
         purpose: mode === 'forgot' ? 'reset' : 'register',
+        turnstile_token: turnstileActive ? turnstileToken || undefined : undefined,
       })
       startCooldown(60)
+      if (turnstileActive) {
+        setTurnstileToken('')
+        setTurnstileReset((n) => n + 1)
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('error.generic'))
     }
@@ -105,12 +114,19 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
           expire: trustDevice ? -1 : 86400,
           // 勾了「信任本机」才请求后端登记信任设备; 没勾就不传, 免得服务端多写一行。
           trust_device: trustDevice || undefined,
+          turnstile_token: turnstileActive ? turnstileToken || undefined : undefined,
         })
       } else if (mode === 'apikey') {
         await apiKeyLoginMutation.mutateAsync(apiKey)
       } else if (mode === 'forgot') {
         // 找回密码: 邮箱验证码通过后重设密码(两遍输入), 成功后回登录页。
-        await forgotPasswordMutation.mutateAsync({ email, email_code: emailCode, password, password_confirm: passwordConfirm })
+        await forgotPasswordMutation.mutateAsync({
+          email,
+          email_code: emailCode,
+          password,
+          password_confirm: passwordConfirm,
+          turnstile_token: turnstileActive ? turnstileToken || undefined : undefined,
+        })
         setRegisterNotice(t('resetSuccess'))
         setMode('user')
       } else {
@@ -132,11 +148,20 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
           email_code: emailCode,
           reason: mode === 'register-reseller' ? reason : undefined,
           invite_code: inviteCode.trim() || undefined,
+          turnstile_token: turnstileActive ? turnstileToken || undefined : undefined,
         })
         setRegisterNotice(registerConfig?.approval_required ? t('registerPending') : t('registerSuccess'))
         setMode('user')
       }
+      if (turnstileActive) {
+        setTurnstileToken('')
+        setTurnstileReset((n) => n + 1)
+      }
     } catch (err: unknown) {
+      if (turnstileActive) {
+        setTurnstileToken('')
+        setTurnstileReset((n) => n + 1)
+      }
       const errorMessage = err instanceof ApiError && err.code === 'two_factor_required'
         ? t('totpRequired') : err instanceof Error ? err.message : t('error.generic')
       setError(errorMessage)
@@ -461,6 +486,15 @@ export function LoginForm({ onBack }: { onBack?: () => void }) {
 
             {registerNotice && <FieldDescription className="text-muted-foreground">{registerNotice}</FieldDescription>}
             {error && <FieldDescription className="text-destructive">{error}</FieldDescription>}
+
+            {turnstileActive && mode !== 'apikey' && (
+              <TurnstileWidget
+                siteKey={registerConfig!.turnstile_site_key!}
+                resetKey={turnstileReset}
+                onVerify={setTurnstileToken}
+                onExpire={() => setTurnstileToken('')}
+              />
+            )}
 
             <Button type="submit" disabled={isPending} className="w-full">
               {isPending ? t('button.loading') : (isRegister ? t('button.register') : isForgot ? t('button.reset') : t('button.submit'))}

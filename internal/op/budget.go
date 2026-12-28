@@ -92,13 +92,18 @@ func BudgetDelete(ctx context.Context, id uint) error {
 	return db.GetDB().WithContext(ctx).Delete(&model.SpendBudget{}, id).Error
 }
 
-// budgetPeriodWindow 返回周期的时间窗 [start, end): 日 = 本地自然日, 月 = 本地自然月。
-// 与 quota 的自然日重置口径一致, 用户看到的"今天/本月"不会有歧义。
+// budgetPeriodWindow 返回周期的时间窗 [start, end): 日 = 本地自然日, 周 = 周一 00:00, 月 = 本地自然月。
+// 与 quota 的自然日重置口径一致, 用户看到的"今天/本周/本月"不会有歧义。
 func budgetPeriodWindow(now time.Time, period string) (time.Time, time.Time) {
 	switch period {
 	case model.BudgetPeriodMonth:
 		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 		return start, start.AddDate(0, 1, 0)
+	case model.BudgetPeriodWeek:
+		offset := (int(now.Weekday()) + 6) % 7 // Monday = 0, Sunday = 6
+		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		start := day.AddDate(0, 0, -offset)
+		return start, start.AddDate(0, 0, 7)
 	default: // day
 		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		return start, start.AddDate(0, 0, 1)
@@ -106,10 +111,14 @@ func budgetPeriodWindow(now time.Time, period string) (time.Time, time.Time) {
 }
 
 func budgetPeriodLabel(period string) string {
-	if period == model.BudgetPeriodMonth {
+	switch period {
+	case model.BudgetPeriodMonth:
 		return "月"
+	case model.BudgetPeriodWeek:
+		return "周"
+	default:
+		return "日"
 	}
-	return "日"
 }
 
 // budgetSpentInWindow 周期内已花费金额(user_cost, settled)。每次请求都聚合一次:
@@ -196,12 +205,20 @@ type MyBudgetView struct {
 	WindowEnd string  `json:"window_end"`
 }
 
-// MyBudgetList 本人预算清单(含禁用), 附实时用量。
+// MyBudgetList 本人预算清单(含本人 user 级与本人名下 Key 级), 附实时用量。
 func MyBudgetList(ctx context.Context, userID uint) ([]MyBudgetView, error) {
+	var keyIDs []int
+	for _, k := range apiKeyCache.GetAll() {
+		if k.UserID == userID {
+			keyIDs = append(keyIDs, k.ID)
+		}
+	}
 	var budgets []model.SpendBudget
-	if err := db.GetDB().WithContext(ctx).
-		Where("user_id = ?", userID).
-		Order("id DESC").Find(&budgets).Error; err != nil {
+	q := db.GetDB().WithContext(ctx).Where("user_id = ?", userID)
+	if len(keyIDs) > 0 {
+		q = db.GetDB().WithContext(ctx).Where("user_id = ? OR (user_id = 0 AND api_key_id IN ?)", userID, keyIDs)
+	}
+	if err := q.Order("id DESC").Find(&budgets).Error; err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -223,36 +240,47 @@ func MyBudgetList(ctx context.Context, userID uint) ([]MyBudgetView, error) {
 	return views, nil
 }
 
-// MyBudgetCreate 用户自建预算: 强制 user 级 scope, 拒绝带 api_key_id。
+// MyBudgetCreate 用户自建预算: 支持本人 user 级或归属本人的 api_key 级。
 func MyBudgetCreate(ctx context.Context, userID uint, b model.SpendBudget) (model.SpendBudget, error) {
-	if b.APIKeyID != 0 {
-		return model.SpendBudget{}, errors.New("api_key budgets are managed by admins")
+	if b.APIKeyID > 0 {
+		if _, err := APIKeyGetScoped(b.APIKeyID, model.Scope{ID: userID}, ctx); err != nil {
+			return model.SpendBudget{}, errors.New("API key not found")
+		}
+		b.UserID = 0
+		return BudgetCreate(ctx, b)
 	}
 	b.UserID = userID
 	return BudgetCreate(ctx, b)
 }
 
-// MyBudgetDelete 删除自己的预算: 必须是 user 级且归属本人, 否则当不存在。
+func myBudgetOwned(ctx context.Context, userID uint, id uint) (model.SpendBudget, error) {
+	var b model.SpendBudget
+	if err := db.GetDB().WithContext(ctx).First(&b, id).Error; err != nil {
+		return model.SpendBudget{}, errors.New("budget not found")
+	}
+	if b.UserID > 0 && b.UserID == userID {
+		return b, nil
+	}
+	if b.UserID == 0 && b.APIKeyID > 0 {
+		if _, err := APIKeyGetScoped(b.APIKeyID, model.Scope{ID: userID}, ctx); err == nil {
+			return b, nil
+		}
+	}
+	return model.SpendBudget{}, errors.New("budget not found")
+}
+
+// MyBudgetDelete 删除自己的预算(user 级或归属本人的 Key 级), 否则当不存在。
 func MyBudgetDelete(ctx context.Context, userID uint, id uint) error {
-	res := db.GetDB().WithContext(ctx).
-		Where("id = ? AND user_id = ? AND user_id > 0", id, userID).
-		Delete(&model.SpendBudget{})
-	if res.Error != nil {
-		return res.Error
+	if _, err := myBudgetOwned(ctx, userID, id); err != nil {
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return errors.New("budget not found")
-	}
-	return nil
+	return BudgetDelete(ctx, id)
 }
 
 // MyBudgetUpdate 改自己的预算(不改 scope 与归属)。
 func MyBudgetUpdate(ctx context.Context, userID uint, id uint, period, action string, limitAmount float64, warnRatio int, enabled bool) (model.SpendBudget, error) {
-	var b model.SpendBudget
-	if err := db.GetDB().WithContext(ctx).
-		Where("id = ? AND user_id = ? AND user_id > 0", id, userID).
-		First(&b).Error; err != nil {
-		return model.SpendBudget{}, errors.New("budget not found")
+	if _, err := myBudgetOwned(ctx, userID, id); err != nil {
+		return model.SpendBudget{}, err
 	}
 	return BudgetUpdate(ctx, id, period, action, limitAmount, warnRatio, enabled)
 }

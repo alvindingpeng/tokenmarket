@@ -21,6 +21,7 @@ export interface UserLoginRequest {
      * 没给 totp_code 的请求拿不到信任设备。
      */
     trust_device?: boolean;
+    turnstile_token?: string;
 }
 
 /**
@@ -66,6 +67,8 @@ export type RegisterConfig = {
     user_enabled: boolean;
     reseller_enabled: boolean;
     approval_required: boolean;
+    turnstile_enabled?: boolean;
+    turnstile_site_key?: string;
 };
 
 /**
@@ -80,6 +83,7 @@ export interface UserRegisterRequest {
     email_code: string;
     reason?: string;
     invite_code?: string;
+    turnstile_token?: string;
 }
 
 /**
@@ -88,6 +92,7 @@ export interface UserRegisterRequest {
 export interface EmailCodeRequest {
     email: string;
     purpose: 'register' | 'reset';
+    turnstile_token?: string;
 }
 
 /**
@@ -98,6 +103,7 @@ export interface ForgotPasswordRequest {
     email_code: string;
     password: string;
     password_confirm: string;
+    turnstile_token?: string;
 }
 
 /**

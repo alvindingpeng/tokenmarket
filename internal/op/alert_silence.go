@@ -44,6 +44,10 @@ const (
 	// AlertKindFxRateStale 牌价采集失败且快照已过陈旧阈值: fx_rate_refresh_failed 的"已陈旧"版本,
 	// 前者说采集挂了, 这条说"折算已经在用旧价", 处置动作不同。
 	AlertKindFxRateStale = "fx_rate_stale"
+	// AlertKindContentGuardHit 内容安全网关命中敏感词或外部审核拦截/脱敏。
+	AlertKindContentGuardHit = "content_guard_hit"
+	// AlertKindSpendAnomaly API Key 消费速率突增或超过小时阈值。
+	AlertKindSpendAnomaly = "spend_anomaly"
 )
 
 // AlertValidKind 判断告警类型是否受支持, 闭集与 determineAlertEvent 的 case 清单一致
@@ -65,7 +69,8 @@ func AlertValidKind(kind string) bool {
 		// 第二批同类缺陷: 都是真实发出但此前漏登记的类型(见上方常量注释)。
 		AlertKindUsageMissing, AlertKindAccountInvalidated,
 		AlertKindBillingArchiveFailed, AlertKindAuditArchiveFailed,
-		AlertKindFxRateStale:
+		AlertKindFxRateStale,
+		AlertKindContentGuardHit, AlertKindSpendAnomaly:
 		return true
 	}
 	return false

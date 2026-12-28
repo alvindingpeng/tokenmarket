@@ -114,6 +114,33 @@ export const SettingKey = {
     ReferralRegisterBonus: 'referral_register_bonus',
     ReferralCommissionRate: 'referral_commission_rate',
     ReferralCommissionCap: 'referral_commission_cap',
+
+    // Phase 1: 内容安全网关
+    GuardEnabled: 'guard_enabled',
+    GuardCheckOutput: 'guard_check_output',
+    GuardDefaultAction: 'guard_default_action',
+    GuardExemptAdmin: 'guard_exempt_admin',
+    GuardExternalProvider: 'guard_external_provider',
+    GuardExternalURL: 'guard_external_url',
+    GuardExternalAPIKey: 'guard_external_api_key',
+    GuardExternalModel: 'guard_external_model',
+
+    // Phase 1: 注册防刷
+    TurnstileEnabled: 'turnstile_enabled',
+    TurnstileSiteKey: 'turnstile_site_key',
+    TurnstileSecretKey: 'turnstile_secret_key',
+    RegisterEmailAllowDomains: 'register_email_allow_domains',
+    RegisterEmailBlockDomains: 'register_email_block_domains',
+    RegisterIPHourlyLimit: 'register_ip_hourly_limit',
+    RegisterIPDailyLimit: 'register_ip_daily_limit',
+    ReferralBlockSameIP: 'referral_block_same_ip',
+
+    // Phase 1: 异常消费检测 & Tokenizer 兜底计费
+    AnomalyDetectEnabled: 'anomaly_detect_enabled',
+    AnomalySpikeMultiplier: 'anomaly_spike_multiplier',
+    AnomalyHourlyThreshold: 'anomaly_hourly_threshold',
+    AnomalyAutoFreezeKey: 'anomaly_auto_freeze_key',
+    UsageEstimateFallback: 'usage_estimate_fallback_enabled',
 } as const;
 
 /**

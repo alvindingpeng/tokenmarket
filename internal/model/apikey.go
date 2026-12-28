@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"gorm.io/gorm"
@@ -37,6 +38,16 @@ type APIKey struct {
 	QuotaInputTokens  int64 `json:"quota_input_tokens" gorm:"default:0"`  // 每日输入 token 配额。
 	QuotaOutputTokens int64 `json:"quota_output_tokens" gorm:"default:0"` // 每日输出 token 配额。
 	QuotaResetHour    int   `json:"quota_reset_hour" gorm:"default:0"`    // 配额重置时刻(0-23), 默认 0 点。
+	// Phase 1: 精细化安全与限流控制
+	AllowedIPs          []string          `json:"allowed_ips,omitempty" gorm:"serializer:json"`   // IP/CIDR 白名单, 空表示不限。
+	ModelMapping        map[string]string `json:"model_mapping,omitempty" gorm:"serializer:json"` // 客户端模型名 -> 内部分组名。
+	RPM                 int64             `json:"rpm,omitempty" gorm:"default:0"`                 // Key 级每分钟请求数限制, 0 不限。
+	TPM                 int64             `json:"tpm,omitempty" gorm:"default:0"`                 // Key 级每分钟 token 限制, 0 不限。
+	Concurrent          int64             `json:"concurrent,omitempty" gorm:"default:0"`          // Key 级并发请求上限, 0 不限。
+	PreviousKeyHash     string            `json:"-" gorm:"column:previous_key_hash;size:64;index;not null;default:''"`
+	PreviousKeyPrefix   string            `json:"previous_key_prefix,omitempty" gorm:"column:previous_key_prefix;size:32;not null;default:''"`
+	PreviousKeyLast4    string            `json:"previous_key_last4,omitempty" gorm:"column:previous_key_last4;size:4;not null;default:''"`
+	PreviousKeyExpireAt int64             `json:"previous_key_expire_at,omitempty" gorm:"default:0"`
 }
 
 // 掩码片段长度: 前缀够辨认是哪把 Key, 尾段对齐常见 Key 展示习惯, 两段都不足以还原明文。
@@ -111,16 +122,99 @@ func (k *APIKey) BeforeSave(tx *gorm.DB) error {
 //
 // Key 本身不在更新范围: APIKey 字段只用于识别「替换密钥」的企图, 非空即由调用方拒绝。
 type APIKeyUpdateRequest struct {
-	ID                int       `json:"id"` // 待更新 Key 的主键。
-	Name              *string   `json:"name,omitempty"`
-	Enabled           *bool     `json:"enabled,omitempty"`
-	ExpireAt          *int64    `json:"expire_at,omitempty"`
-	MaxCost           *float64  `json:"max_cost,omitempty"`
-	SupportedModels   *[]string `json:"supported_models,omitempty"`
-	RoutingPreference *string   `json:"routing_preference,omitempty"`
-	QuotaRequests     *int64    `json:"quota_requests,omitempty"`
-	QuotaInputTokens  *int64    `json:"quota_input_tokens,omitempty"`
-	QuotaOutputTokens *int64    `json:"quota_output_tokens,omitempty"`
-	QuotaResetHour    *int      `json:"quota_reset_hour,omitempty"`
-	APIKey            string    `json:"api_key,omitempty"` // 明文不接受更新: 非空即拒绝, Key 只能新建。
+	ID                int                `json:"id"` // 待更新 Key 的主键。
+	Name              *string            `json:"name,omitempty"`
+	Enabled           *bool              `json:"enabled,omitempty"`
+	ExpireAt          *int64             `json:"expire_at,omitempty"`
+	MaxCost           *float64           `json:"max_cost,omitempty"`
+	SupportedModels   *[]string          `json:"supported_models,omitempty"`
+	RoutingPreference *string            `json:"routing_preference,omitempty"`
+	QuotaRequests     *int64             `json:"quota_requests,omitempty"`
+	QuotaInputTokens  *int64             `json:"quota_input_tokens,omitempty"`
+	QuotaOutputTokens *int64             `json:"quota_output_tokens,omitempty"`
+	QuotaResetHour    *int               `json:"quota_reset_hour,omitempty"`
+	AllowedIPs        *[]string          `json:"allowed_ips,omitempty"`
+	ModelMapping      *map[string]string `json:"model_mapping,omitempty"`
+	RPM               *int64             `json:"rpm,omitempty"`
+	TPM               *int64             `json:"tpm,omitempty"`
+	Concurrent        *int64             `json:"concurrent,omitempty"`
+	APIKey            string             `json:"api_key,omitempty"` // 明文不接受更新: 非空即拒绝, Key 只能新建。
+}
+
+// ValidateAllowedIPs 校验 IP 或 CIDR 列表并返回规范化后的切片(去空、去首尾空白)。
+func ValidateAllowedIPs(ips []string) ([]string, error) {
+	if len(ips) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(ips))
+	for _, raw := range ips {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			prefix, err := netip.ParsePrefix(entry)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CIDR %q", entry)
+			}
+			out = append(out, prefix.Masked().String())
+			continue
+		}
+		addr, err := netip.ParseAddr(entry)
+		if err != nil {
+			return nil, fmt.Errorf("invalid IP address %q", entry)
+		}
+		out = append(out, addr.Unmap().String())
+	}
+	return out, nil
+}
+
+// IPMatchesAllowed 判断 clientIP 是否命中 allowed 白名单(支持单个 IPv4/IPv6 与 CIDR)。
+func IPMatchesAllowed(clientIP string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(clientIP))
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, raw := range allowed {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			prefix, err := netip.ParsePrefix(entry)
+			if err == nil && prefix.Contains(addr) {
+				return true
+			}
+			continue
+		}
+		allowedAddr, err := netip.ParseAddr(entry)
+		if err == nil && allowedAddr.Unmap() == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeModelMapping 清理模型映射表中的空白键与空白目标值。
+func NormalizeModelMapping(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		src := strings.TrimSpace(k)
+		dst := strings.TrimSpace(v)
+		if src == "" || dst == "" {
+			continue
+		}
+		out[src] = dst
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

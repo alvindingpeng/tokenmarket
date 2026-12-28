@@ -1086,7 +1086,7 @@ export function BudgetsSection() {
     const columns: Col<SpendBudget>[] = [
         { key: 'scope', label: t('budgets.scope'), render: (row) => <span className='text-sm'>{scopeLabel(row)}</span> },
         { key: 'period', label: t('budgets.period'), render: (row) => (
-            <Badge variant='outline' className='bg-muted text-muted-foreground'>{row.period === 'month' ? t('budgets.month') : t('budgets.day')}</Badge>
+            <Badge variant='outline' className='bg-muted text-muted-foreground'>{row.period === 'month' ? t('budgets.month') : row.period === 'week' ? t('budgets.week') : t('budgets.day')}</Badge>
         ) },
         { key: 'limit', label: t('budgets.limit'), render: (row) => <span className='font-mono text-xs'>{'$' + row.limit_amount.toFixed(2)}</span> },
         { key: 'action', label: t('budgets.action'), render: (row) => (
@@ -1154,6 +1154,7 @@ export function BudgetsSection() {
                         <SelectTrigger className='h-9 w-28 rounded-xl'><SelectValue /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value='day'>{t('budgets.day')}</SelectItem>
+                            <SelectItem value='week'>{t('budgets.week')}</SelectItem>
                             <SelectItem value='month'>{t('budgets.month')}</SelectItem>
                         </SelectContent>
                     </Select>

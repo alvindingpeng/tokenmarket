@@ -9,62 +9,89 @@ import "encoding/json"
 // 指纹只经这里进出备份。明文则相反: 老备份(改哈希前导出的)里存的是明文, 导入时原样带进
 // model.APIKey.APIKey, 由模型 hook 换算成指纹落库; 新备份一律只写指纹, 不再有明文副本。
 type apiKeyDumpRow struct {
-	ID                int      `json:"id"`
-	UserID            uint     `json:"user_id"`
-	Name              string   `json:"name"`
-	APIKey            string   `json:"api_key,omitempty"` // 老备份的明文, 导入换算后即丢弃。
-	KeyHash           string   `json:"key_hash,omitempty"`
-	KeyPrefix         string   `json:"key_prefix,omitempty"`
-	KeyLast4          string   `json:"key_last4,omitempty"`
-	Enabled           bool     `json:"enabled"`
-	ExpireAt          int64    `json:"expire_at,omitempty"`
-	MaxCost           float64  `json:"max_cost,omitempty"`
-	SupportedModels   []string `json:"supported_models"`
-	RoutingPreference string   `json:"routing_preference"`
-	QuotaRequests     int64    `json:"quota_requests"`
-	QuotaInputTokens  int64    `json:"quota_input_tokens"`
-	QuotaOutputTokens int64    `json:"quota_output_tokens"`
-	QuotaResetHour    int      `json:"quota_reset_hour"`
+	ID                  int               `json:"id"`
+	UserID              uint              `json:"user_id"`
+	Name                string            `json:"name"`
+	APIKey              string            `json:"api_key,omitempty"` // 老备份的明文, 导入换算后即丢弃。
+	KeyHash             string            `json:"key_hash,omitempty"`
+	KeyPrefix           string            `json:"key_prefix,omitempty"`
+	KeyLast4            string            `json:"key_last4,omitempty"`
+	Enabled             bool              `json:"enabled"`
+	ExpireAt            int64             `json:"expire_at,omitempty"`
+	MaxCost             float64           `json:"max_cost,omitempty"`
+	SupportedModels     []string          `json:"supported_models"`
+	RoutingPreference   string            `json:"routing_preference"`
+	QuotaRequests       int64             `json:"quota_requests"`
+	QuotaInputTokens    int64             `json:"quota_input_tokens"`
+	QuotaOutputTokens   int64             `json:"quota_output_tokens"`
+	QuotaResetHour      int               `json:"quota_reset_hour"`
+	AllowedIPs          []string          `json:"allowed_ips,omitempty"`
+	ModelMapping        map[string]string `json:"model_mapping,omitempty"`
+	RPM                 int64             `json:"rpm,omitempty"`
+	TPM                 int64             `json:"tpm,omitempty"`
+	Concurrent          int64             `json:"concurrent,omitempty"`
+	PreviousKeyHash     string            `json:"previous_key_hash,omitempty"`
+	PreviousKeyPrefix   string            `json:"previous_key_prefix,omitempty"`
+	PreviousKeyLast4    string            `json:"previous_key_last4,omitempty"`
+	PreviousKeyExpireAt int64             `json:"previous_key_expire_at,omitempty"`
 }
 
 func apiKeyToDumpRow(k APIKey) apiKeyDumpRow {
 	return apiKeyDumpRow{
-		ID:                k.ID,
-		UserID:            k.UserID,
-		Name:              k.Name,
-		KeyHash:           k.KeyHash,
-		KeyPrefix:         k.KeyPrefix,
-		KeyLast4:          k.KeyLast4,
-		Enabled:           k.Enabled,
-		ExpireAt:          k.ExpireAt,
-		MaxCost:           k.MaxCost,
-		SupportedModels:   k.SupportedModels,
-		RoutingPreference: k.RoutingPreference,
-		QuotaRequests:     k.QuotaRequests,
-		QuotaInputTokens:  k.QuotaInputTokens,
-		QuotaOutputTokens: k.QuotaOutputTokens,
-		QuotaResetHour:    k.QuotaResetHour,
+		ID:                  k.ID,
+		UserID:              k.UserID,
+		Name:                k.Name,
+		KeyHash:             k.KeyHash,
+		KeyPrefix:           k.KeyPrefix,
+		KeyLast4:            k.KeyLast4,
+		Enabled:             k.Enabled,
+		ExpireAt:            k.ExpireAt,
+		MaxCost:             k.MaxCost,
+		SupportedModels:     k.SupportedModels,
+		RoutingPreference:   k.RoutingPreference,
+		QuotaRequests:       k.QuotaRequests,
+		QuotaInputTokens:    k.QuotaInputTokens,
+		QuotaOutputTokens:   k.QuotaOutputTokens,
+		QuotaResetHour:      k.QuotaResetHour,
+		AllowedIPs:          k.AllowedIPs,
+		ModelMapping:        k.ModelMapping,
+		RPM:                 k.RPM,
+		TPM:                 k.TPM,
+		Concurrent:          k.Concurrent,
+		PreviousKeyHash:     k.PreviousKeyHash,
+		PreviousKeyPrefix:   k.PreviousKeyPrefix,
+		PreviousKeyLast4:    k.PreviousKeyLast4,
+		PreviousKeyExpireAt: k.PreviousKeyExpireAt,
 	}
 }
 
 func apiKeyFromDumpRow(r apiKeyDumpRow) APIKey {
 	return APIKey{
-		ID:                r.ID,
-		UserID:            r.UserID,
-		Name:              r.Name,
-		APIKey:            r.APIKey,
-		KeyHash:           r.KeyHash,
-		KeyPrefix:         r.KeyPrefix,
-		KeyLast4:          r.KeyLast4,
-		Enabled:           r.Enabled,
-		ExpireAt:          r.ExpireAt,
-		MaxCost:           r.MaxCost,
-		SupportedModels:   r.SupportedModels,
-		RoutingPreference: r.RoutingPreference,
-		QuotaRequests:     r.QuotaRequests,
-		QuotaInputTokens:  r.QuotaInputTokens,
-		QuotaOutputTokens: r.QuotaOutputTokens,
-		QuotaResetHour:    r.QuotaResetHour,
+		ID:                  r.ID,
+		UserID:              r.UserID,
+		Name:                r.Name,
+		APIKey:              r.APIKey,
+		KeyHash:             r.KeyHash,
+		KeyPrefix:           r.KeyPrefix,
+		KeyLast4:            r.KeyLast4,
+		Enabled:             r.Enabled,
+		ExpireAt:            r.ExpireAt,
+		MaxCost:             r.MaxCost,
+		SupportedModels:     r.SupportedModels,
+		RoutingPreference:   r.RoutingPreference,
+		QuotaRequests:       r.QuotaRequests,
+		QuotaInputTokens:    r.QuotaInputTokens,
+		QuotaOutputTokens:   r.QuotaOutputTokens,
+		QuotaResetHour:      r.QuotaResetHour,
+		AllowedIPs:          r.AllowedIPs,
+		ModelMapping:        r.ModelMapping,
+		RPM:                 r.RPM,
+		TPM:                 r.TPM,
+		Concurrent:          r.Concurrent,
+		PreviousKeyHash:     r.PreviousKeyHash,
+		PreviousKeyPrefix:   r.PreviousKeyPrefix,
+		PreviousKeyLast4:    r.PreviousKeyLast4,
+		PreviousKeyExpireAt: r.PreviousKeyExpireAt,
 	}
 }
 

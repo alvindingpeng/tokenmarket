@@ -113,6 +113,11 @@ func APIKeyAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if len(apiKeyObj.AllowedIPs) > 0 && !model.IPMatchesAllowed(c.ClientIP(), apiKeyObj.AllowedIPs) {
+			resp.Error(c, http.StatusForbidden, "IP address not allowed for this API key")
+			c.Abort()
+			return
+		}
 		statsAPIKey := op.StatsAPIKeyGet(apiKeyObj.ID)
 		memoryCost := statsAPIKey.StatsMetrics.OutputCost + statsAPIKey.StatsMetrics.InputCost
 		// max_cost 判定用有效口径: max(内存实时, billing_records 聚合兜底)。
@@ -123,6 +128,7 @@ func APIKeyAuth() gin.HandlerFunc {
 			return
 		}
 		c.Set("supported_models", apiKeyObj.SupportedModels)
+		c.Set("model_mapping", apiKeyObj.ModelMapping)
 		c.Set("routing_preference", apiKeyObj.RoutingPreference)
 		c.Set("api_key_id", apiKeyObj.ID)
 		c.Set("api_key_user_id", int(apiKeyObj.UserID))

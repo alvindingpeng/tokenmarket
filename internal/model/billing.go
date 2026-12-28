@@ -29,6 +29,7 @@ type BillingRecord struct {
 	FxRate      float64 `json:"fx_rate" gorm:"default:1"`
 	FxDay       string  `json:"fx_day" gorm:"size:16;default:''"` // 牌价采集日; unavailable = 采集失败按原价入账, 对账重点关注。
 	PriceSource string  `json:"price_source" gorm:"size:32"`      // 价格口径: channel_model 表示渠道模型发布价。
+	UsageSource string  `json:"usage_source,omitempty" gorm:"size:16;default:''"` // 用量来源: 空/upstream 或 estimated。
 
 	InputToken      int64 `json:"input_token"`
 	OutputToken     int64 `json:"output_token"`

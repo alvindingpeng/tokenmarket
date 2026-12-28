@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2, Download, ChartColumn, Terminal } from 'lucide-react';
+import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2, Download, ChartColumn, Terminal, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
@@ -20,6 +20,7 @@ import {
     useCreateAPIKey,
     useUpdateAPIKey,
     useDeleteAPIKey,
+    useRotateAPIKey,
     useAPIKeyUsage,
     apiKeyUsageTokens,
     type APIKey,
@@ -95,7 +96,23 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
         quota_input_tokens: apiKey?.quota_input_tokens ?? 0,
         quota_output_tokens: apiKey?.quota_output_tokens ?? 0,
         quota_reset_hour: apiKey?.quota_reset_hour ?? 0,
+        allowed_ips: apiKey?.allowed_ips ?? [],
+        model_mapping: apiKey?.model_mapping ?? {},
+        rpm: apiKey?.rpm ?? 0,
+        tpm: apiKey?.tpm ?? 0,
+        concurrent: apiKey?.concurrent ?? 0,
     }));
+    const [allowedIPsInput, setAllowedIPsInput] = useState(() => (apiKey?.allowed_ips ?? []).join(', '));
+    const [modelMappingInput, setModelMappingInput] = useState(() =>
+        Object.entries(apiKey?.model_mapping ?? {}).map(([k, v]) => `${k}=${v}`).join('\n')
+    );
+    const [showAdvanced, setShowAdvanced] = useState(() => Boolean(
+        (apiKey?.allowed_ips?.length ?? 0) > 0
+        || Object.keys(apiKey?.model_mapping ?? {}).length > 0
+        || (apiKey?.rpm ?? 0) > 0
+        || (apiKey?.tpm ?? 0) > 0
+        || (apiKey?.concurrent ?? 0) > 0
+    ));
     const [maxCostInput, setMaxCostInput] = useState(() =>
         apiKey?.max_cost != null ? String(apiKey.max_cost) : ''
     );
@@ -358,6 +375,93 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                     </SelectContent>
                 </Select>
                 <div className="text-[11px] text-muted-foreground/80">{t('apiKey.form.routingPreferenceHint')}</div>
+            </div>
+
+            <div className="border-t border-border/50 pt-2">
+                <button
+                    type="button"
+                    onClick={() => setShowAdvanced((v) => !v)}
+                    className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                    <span>{t('apiKey.form.advanced')}</span>
+                    <span>{showAdvanced ? '−' : '+'}</span>
+                </button>
+                {showAdvanced && (
+                    <div className="mt-2.5 space-y-2.5">
+                        <div className="grid gap-1">
+                            <label className="text-xs text-muted-foreground">{t('apiKey.form.allowedIPs')}</label>
+                            <Input
+                                value={allowedIPsInput}
+                                onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setAllowedIPsInput(raw);
+                                    updateForm({ allowed_ips: raw.split(/[,\n\s]+/).map((s) => s.trim()).filter(Boolean) });
+                                }}
+                                placeholder="1.2.3.4, 10.0.0.0/8"
+                                className="h-9 rounded-xl font-mono text-xs"
+                                disabled={isPending}
+                            />
+                        </div>
+                        <div className="grid gap-1">
+                            <label className="text-xs text-muted-foreground">{t('apiKey.form.modelMapping')}</label>
+                            <textarea
+                                value={modelMappingInput}
+                                onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setModelMappingInput(raw);
+                                    const mapping: Record<string, string> = {};
+                                    for (const line of raw.split('\n')) {
+                                        const idx = line.indexOf('=');
+                                        if (idx > 0) {
+                                            const k = line.slice(0, idx).trim();
+                                            const v = line.slice(idx + 1).trim();
+                                            if (k && v) mapping[k] = v;
+                                        }
+                                    }
+                                    updateForm({ model_mapping: mapping });
+                                }}
+                                placeholder="claude-3-5-sonnet=claude-sonnet-4"
+                                className="min-h-16 w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
+                                disabled={isPending}
+                            />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="grid gap-1">
+                                <label className="text-[11px] text-muted-foreground">RPM</label>
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={form.rpm ?? 0}
+                                    onChange={(e) => updateForm({ rpm: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="h-9 rounded-xl text-xs"
+                                    disabled={isPending}
+                                />
+                            </div>
+                            <div className="grid gap-1">
+                                <label className="text-[11px] text-muted-foreground">TPM</label>
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={form.tpm ?? 0}
+                                    onChange={(e) => updateForm({ tpm: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="h-9 rounded-xl text-xs"
+                                    disabled={isPending}
+                                />
+                            </div>
+                            <div className="grid gap-1">
+                                <label className="text-[11px] text-muted-foreground">{t('apiKey.form.concurrent')}</label>
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={form.concurrent ?? 0}
+                                    onChange={(e) => updateForm({ concurrent: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="h-9 rounded-xl text-xs"
+                                    disabled={isPending}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
 
             <div className="flex items-center justify-between pt-1">
@@ -680,6 +784,7 @@ function APIKeyKeyItem({
     deleteLayoutId,
     onViewStats,
     onQuickstart,
+    onRotate,
     onEdit,
     onDelete,
     isDeleting,
@@ -690,12 +795,14 @@ function APIKeyKeyItem({
     deleteLayoutId: string;
     onViewStats: () => void;
     onQuickstart: () => void;
+    onRotate: () => void;
     onEdit: () => void;
     onDelete: () => void;
     isDeleting: boolean;
 }) {
     const t = useTranslations('setting');
     const [confirmDelete, setConfirmDelete] = useState(false);
+    const hasActiveGrace = Boolean(apiKey.previous_key_expire_at && apiKey.previous_key_expire_at * 1000 > Date.now());
 
     return (
         <motion.div
@@ -705,7 +812,14 @@ function APIKeyKeyItem({
             className="group relative flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/50 overflow-hidden origin-top"
         >
             <div className="min-w-0 flex-1">
-                <span className="block text-sm font-medium truncate">{apiKey.name}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="block text-sm font-medium truncate">{apiKey.name}</span>
+                    {hasActiveGrace && (
+                        <Badge variant="outline" className="shrink-0 border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-300">
+                            {t('apiKey.rotate.graceBadge')}
+                        </Badge>
+                    )}
+                </div>
                 {/*列表只给掩码片段: 明文签发后不再出现, 也不提供复制。 */}
                 <code className="block truncate font-mono text-xs text-muted-foreground">
                     {maskAPIKey(apiKey.key_prefix, apiKey.key_last4)}
@@ -721,6 +835,15 @@ function APIKeyKeyItem({
                     className="flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95"
                 >
                     <Terminal className="size-4" />
+                </button>
+                <button
+                    type="button"
+                    onClick={onRotate}
+                    title={t('apiKey.rotate.title')}
+                    aria-label={t('apiKey.rotate.title')}
+                    className="flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95"
+                >
+                    <RefreshCw className="size-4" />
                 </button>
                 <motion.button
                     type="button"
@@ -860,6 +983,7 @@ function APIKeyPanelBase({
     const createAPIKey = useCreateAPIKey();
     const updateAPIKey = useUpdateAPIKey();
     const deleteAPIKey = useDeleteAPIKey();
+    const rotateAPIKey = useRotateAPIKey();
 
     const instanceId = useId();
     const addLayoutId = `add-btn-${idPrefix}-${instanceId}`;
@@ -870,6 +994,8 @@ function APIKeyPanelBase({
     const [isAdding, setIsAdding] = useState(false);
     const [createdKey, setCreatedKey] = useState<APIKey | null>(null);
     const [quickstartKey, setQuickstartKey] = useState<APIKey | null>(null);
+    const [rotatingKey, setRotatingKey] = useState<APIKey | null>(null);
+    const [rotateGrace, setRotateGrace] = useState('60');
     const [viewingStats, setViewingStats] = useState<APIKey | null>(null);
     const [editingKey, setEditingKey] = useState<APIKey | null>(null);
     const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -894,8 +1020,28 @@ function APIKeyPanelBase({
         setIsAdding(false);
         setCreatedKey(null);
         setQuickstartKey(null);
+        setRotatingKey(null);
         setViewingStats(null);
         setEditingKey(null);
+    };
+
+    const handleRotate = () => {
+        if (!rotatingKey) return;
+        const graceMinutes = Number(rotateGrace);
+        rotateAPIKey.mutate({ id: rotatingKey.id, grace_minutes: Number.isFinite(graceMinutes) ? graceMinutes : 60 }, {
+            onSuccess: (rotated) => {
+                setRotatingKey(null);
+                if (rotated?.api_key) {
+                    setCreatedKey({ ...rotated });
+                    rotated.api_key = undefined;
+                    rotateAPIKey.reset();
+                }
+                toast.success(t('apiKey.rotate.success'));
+            },
+            onError: (error) => {
+                toast.error(error instanceof Error ? error.message : t('apiKey.rotate.failed'));
+            },
+        });
     };
 
     const disabledHeaderActions = createAPIKey.isPending || isAdding || !!viewingStats || !!editingKey || !!quickstartKey;
@@ -1003,6 +1149,52 @@ function APIKeyPanelBase({
             </AnimatePresence>
 
             <AnimatePresence>
+                {rotatingKey && (
+                    <motion.div
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.18 } }}
+                        className="fixed left-1/2 top-1/2 z-50 w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-3xl border border-border bg-card p-5 shadow-2xl"
+                    >
+                        <div className="flex items-center gap-2">
+                            <RefreshCw className="size-4 text-primary" />
+                            <h3 className="text-sm font-semibold">{t('apiKey.rotate.title')}</h3>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{t('apiKey.rotate.desc', { name: rotatingKey.name })}</p>
+                        <div className="grid gap-1">
+                            <label className="text-xs text-muted-foreground">{t('apiKey.rotate.graceLabel')}</label>
+                            <Select value={rotateGrace} onValueChange={setRotateGrace}>
+                                <SelectTrigger className="h-9 rounded-xl"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="0">{t('apiKey.rotate.graceImmediate')}</SelectItem>
+                                    <SelectItem value="60">{t('apiKey.rotate.grace1h')}</SelectItem>
+                                    <SelectItem value="1440">{t('apiKey.rotate.grace24h')}</SelectItem>
+                                    <SelectItem value="10080">{t('apiKey.rotate.grace7d')}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setRotatingKey(null)}
+                                className="flex-1 h-9 rounded-xl bg-muted text-sm font-medium text-muted-foreground hover:bg-muted/80"
+                            >
+                                {t('apiKey.form.cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleRotate}
+                                disabled={rotateAPIKey.isPending}
+                                className="flex-1 h-9 rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                            >
+                                {rotateAPIKey.isPending ? '...' : t('apiKey.rotate.confirm')}
+                            </button>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            <AnimatePresence>
                 {quickstartKey && (
                     <motion.div
                         initial={{ opacity: 0, scale: 0.96 }}
@@ -1052,6 +1244,11 @@ function APIKeyPanelBase({
                                     onQuickstart={() => {
                                         closeAllOverlays();
                                         setQuickstartKey(apiKey);
+                                    }}
+                                    onRotate={() => {
+                                        closeAllOverlays();
+                                        setRotateGrace('60');
+                                        setRotatingKey(apiKey);
                                     }}
                                     onEdit={() => {
                                         closeAllOverlays();

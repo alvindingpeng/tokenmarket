@@ -39,6 +39,15 @@ func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
 	if strings.TrimSpace(key.APIKey) != "" {
 		return fmt.Errorf("custom api keys are not accepted: the key is generated server-side")
 	}
+	allowedIPs, err := model.ValidateAllowedIPs(key.AllowedIPs)
+	if err != nil {
+		return err
+	}
+	key.AllowedIPs = allowedIPs
+	key.ModelMapping = model.NormalizeModelMapping(key.ModelMapping)
+	if key.RPM < 0 || key.TPM < 0 || key.Concurrent < 0 {
+		return fmt.Errorf("rate limits must be non-negative")
+	}
 	plaintext, err := GenerateAPIKey()
 	if err != nil {
 		return fmt.Errorf("failed to generate api key: %w", err)
@@ -169,6 +178,39 @@ func APIKeyUpdate(id int, req *model.APIKeyUpdateRequest, scope model.Scope, ctx
 		updated.QuotaResetHour = *req.QuotaResetHour
 		selectFields = append(selectFields, "quota_reset_hour")
 	}
+	if req.AllowedIPs != nil {
+		ips, err := model.ValidateAllowedIPs(*req.AllowedIPs)
+		if err != nil {
+			return nil, err
+		}
+		updated.AllowedIPs = ips
+		selectFields = append(selectFields, "allowed_ips")
+	}
+	if req.ModelMapping != nil {
+		updated.ModelMapping = model.NormalizeModelMapping(*req.ModelMapping)
+		selectFields = append(selectFields, "model_mapping")
+	}
+	if req.RPM != nil {
+		if *req.RPM < 0 {
+			return nil, fmt.Errorf("rpm must be non-negative")
+		}
+		updated.RPM = *req.RPM
+		selectFields = append(selectFields, "rpm")
+	}
+	if req.TPM != nil {
+		if *req.TPM < 0 {
+			return nil, fmt.Errorf("tpm must be non-negative")
+		}
+		updated.TPM = *req.TPM
+		selectFields = append(selectFields, "tpm")
+	}
+	if req.Concurrent != nil {
+		if *req.Concurrent < 0 {
+			return nil, fmt.Errorf("concurrent must be non-negative")
+		}
+		updated.Concurrent = *req.Concurrent
+		selectFields = append(selectFields, "concurrent")
+	}
 
 	if len(selectFields) > 0 {
 		// 只写提交了的列: key_hash / key_prefix / key_last4 永远不进更新列集合。
@@ -183,6 +225,11 @@ func APIKeyUpdate(id int, req *model.APIKeyUpdateRequest, scope model.Scope, ctx
 		writes.QuotaInputTokens = updated.QuotaInputTokens
 		writes.QuotaOutputTokens = updated.QuotaOutputTokens
 		writes.QuotaResetHour = updated.QuotaResetHour
+		writes.AllowedIPs = updated.AllowedIPs
+		writes.ModelMapping = updated.ModelMapping
+		writes.RPM = updated.RPM
+		writes.TPM = updated.TPM
+		writes.Concurrent = updated.Concurrent
 		if err := db.GetDB().WithContext(ctx).Model(&model.APIKey{}).
 			Where("id = ?", id).Select(selectFields).Updates(&writes).Error; err != nil {
 			return nil, fmt.Errorf("failed to update API key: %w", err)
@@ -191,6 +238,72 @@ func APIKeyUpdate(id int, req *model.APIKeyUpdateRequest, scope model.Scope, ctx
 	updated.APIKey = ""
 	apiKeyCache.Set(id, updated)
 	return &updated, nil
+}
+
+// APIKeyRotate generates a fresh secret for an existing API key while keeping the previous
+// secret valid for graceMinutes (0 = revoke immediately, max 10080 = 7 days).
+func APIKeyRotate(id int, graceMinutes int, scope model.Scope, ctx context.Context) (*model.APIKey, error) {
+	existing, ok := apiKeyCache.Get(id)
+	if !ok || existing.UserID != scope.ID {
+		return nil, fmt.Errorf("API key not found")
+	}
+	if graceMinutes < 0 {
+		graceMinutes = 60
+	}
+	if graceMinutes > 10080 {
+		return nil, fmt.Errorf("grace_minutes must be between 0 and 10080")
+	}
+	newPlain, err := GenerateAPIKey()
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate api key: %w", err)
+	}
+	newHash, newPrefix, newLast4 := model.APIKeySecretFields(newPlain)
+
+	prevHash := existing.KeyHash
+	prevPrefix := existing.KeyPrefix
+	prevLast4 := existing.KeyLast4
+	prevExpire := time.Now().Unix() + int64(graceMinutes)*60
+	if graceMinutes == 0 {
+		prevHash, prevPrefix, prevLast4, prevExpire = "", "", "", 0
+	}
+
+	updates := map[string]any{
+		"key_hash":               newHash,
+		"key_prefix":             newPrefix,
+		"key_last4":              newLast4,
+		"previous_key_hash":      prevHash,
+		"previous_key_prefix":    prevPrefix,
+		"previous_key_last4":     prevLast4,
+		"previous_key_expire_at": prevExpire,
+	}
+	if err := db.GetDB().WithContext(ctx).Model(&model.APIKey{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+		return nil, fmt.Errorf("failed to rotate API key: %w", err)
+	}
+
+	if existing.PreviousKeyHash != "" {
+		apiKeyFingerprintMap.Del(existing.PreviousKeyHash)
+	}
+	if graceMinutes == 0 && existing.KeyHash != "" {
+		apiKeyFingerprintMap.Del(existing.KeyHash)
+	} else if existing.KeyHash != "" {
+		apiKeyFingerprintMap.Set(existing.KeyHash, id)
+	}
+
+	updated := existing
+	updated.KeyHash = newHash
+	updated.KeyPrefix = newPrefix
+	updated.KeyLast4 = newLast4
+	updated.PreviousKeyHash = prevHash
+	updated.PreviousKeyPrefix = prevPrefix
+	updated.PreviousKeyLast4 = prevLast4
+	updated.PreviousKeyExpireAt = prevExpire
+	updated.APIKey = ""
+	apiKeyCache.Set(id, updated)
+	apiKeyFingerprintMap.Set(newHash, id)
+
+	respKey := updated
+	respKey.APIKey = newPlain
+	return &respKey, nil
 }
 
 // APIKeyList 返回访问者自有的 API Key, 按主键升序定序。
@@ -235,19 +348,33 @@ func APIKeyGetScoped(id int, scope model.Scope, ctx context.Context) (model.APIK
 	return apiKey, nil
 }
 
-// APIKeyGetByAPIKey 按明文找 Key: 明文 → 指纹 → 命中索引。
+// APIKeyGetByAPIKey 按明文找 Key: 明文 → 指纹 → 命中索引(支持轮换宽限期内的旧 Key)。
 // 不做逐行 bcrypt 比对: 那种做法每次认证都要全表扫描, 高熵随机 Key 用确定性指纹即可。
 func APIKeyGetByAPIKey(plaintext string, ctx context.Context) (model.APIKey, error) {
 	fingerprint := model.APIKeyFingerprint(plaintext)
 	if fingerprint == "" {
 		return model.APIKey{}, fmt.Errorf("API key not found")
 	}
+	nowUnix := time.Now().Unix()
+	matchesActive := func(k model.APIKey) bool {
+		if k.KeyHash == fingerprint {
+			return true
+		}
+		return k.PreviousKeyHash != "" && k.PreviousKeyHash == fingerprint && k.PreviousKeyExpireAt > nowUnix
+	}
 	if id, ok := apiKeyFingerprintMap.Get(fingerprint); ok {
-		return APIKeyGet(id, ctx)
+		if apiKey, err := APIKeyGet(id, ctx); err == nil {
+			if matchesActive(apiKey) {
+				return apiKey, nil
+			}
+			apiKeyFingerprintMap.Del(fingerprint)
+			return model.APIKey{}, fmt.Errorf("API key not found")
+		}
 	}
 	var apiKey model.APIKey
 	if err := db.GetDB().WithContext(ctx).
-		Where("key_hash = ?", fingerprint).Order("id").First(&apiKey).Error; err != nil {
+		Where("key_hash = ? OR (previous_key_hash = ? AND previous_key_expire_at > ?)", fingerprint, fingerprint, nowUnix).
+		Order("id").First(&apiKey).Error; err != nil {
 		return model.APIKey{}, fmt.Errorf("API key not found")
 	}
 	apiKeyCache.Set(apiKey.ID, apiKey)
@@ -277,6 +404,9 @@ func APIKeyDelete(id int, scope model.Scope, ctx context.Context) error {
 	if existing.KeyHash != "" {
 		apiKeyFingerprintMap.Del(existing.KeyHash)
 	}
+	if existing.PreviousKeyHash != "" {
+		apiKeyFingerprintMap.Del(existing.PreviousKeyHash)
+	}
 	return nil
 }
 
@@ -286,6 +416,7 @@ func apiKeyRefreshCache(ctx context.Context) error {
 	if err := db.GetDB().WithContext(ctx).Find(&apiKeys).Error; err != nil {
 		return err
 	}
+	nowUnix := time.Now().Unix()
 	apiKeyCache.Clear()
 	apiKeyFingerprintMap.Clear()
 	for _, apiKey := range apiKeys {
@@ -293,6 +424,9 @@ func apiKeyRefreshCache(ctx context.Context) error {
 		apiKeyCache.Set(apiKey.ID, apiKey)
 		if apiKey.KeyHash != "" {
 			apiKeyFingerprintMap.Set(apiKey.KeyHash, apiKey.ID)
+		}
+		if apiKey.PreviousKeyHash != "" && apiKey.PreviousKeyExpireAt > nowUnix {
+			apiKeyFingerprintMap.Set(apiKey.PreviousKeyHash, apiKey.ID)
 		}
 	}
 	return nil

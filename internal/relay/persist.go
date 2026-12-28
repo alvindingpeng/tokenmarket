@@ -36,6 +36,7 @@ func (r *RequestState) rowLocked() model.RelayRequest {
 		GroupID:              r.GroupID,
 		AutoTask:             r.AutoTask,
 		AutoMode:             r.AutoMode,
+		UsageSource:          r.UsageSource,
 		Model:                r.Model,
 		ReasoningEffort:      r.ReasoningEffort,
 		Protocol:             int(r.Protocol),

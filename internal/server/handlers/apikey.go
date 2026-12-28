@@ -32,6 +32,10 @@ func init() {
 				Handle(updateAPIKey),
 		).
 		AddRoute(
+			router.NewRoute("/rotate/:id", http.MethodPost).
+				Handle(rotateAPIKey),
+		).
+		AddRoute(
 			router.NewRoute("/delete/:id", http.MethodDelete).
 				Handle(deleteAPIKey),
 		).
@@ -136,6 +140,31 @@ func deleteAPIKey(c *gin.Context) {
 		return
 	}
 	resp.Success(c, nil)
+}
+
+func rotateAPIKey(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	idNum, err := strconv.Atoi(c.Param("id"))
+	if err != nil || idNum <= 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	var req struct {
+		GraceMinutes *int `json:"grace_minutes"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	grace := 60
+	if req.GraceMinutes != nil {
+		grace = *req.GraceMinutes
+	}
+	userID, role := middleware.CurrentUser(c)
+	rotated, err := op.APIKeyRotate(idNum, grace, model.Scope{ID: userID, Role: role}, c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	audit(c, "apikey.rotate", strconv.Itoa(idNum), "grace_minutes="+strconv.Itoa(grace))
+	resp.Success(c, rotated)
 }
 
 func getStatsAPIKeyById(c *gin.Context) {

@@ -612,6 +612,11 @@ function LogCardBody({ log }: { log: RelayLogOverview }) {
                                         <span className="truncate">{log.reasoning_effort}</span>
                                     </Badge>
                                 )}
+                                {log.usage_source === 'estimated' && (
+                                    <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-300">
+                                        {t('estimatedUsage')}
+                                    </Badge>
+                                )}
                                 {requestRunning
                                     ? <Loader2 className={cn('size-3.5 shrink-0 animate-spin', log.status === 'committed' ? 'text-green-500' : log.round > 1 ? 'text-red-500' : 'text-muted-foreground/50')} />
                                     : <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/50" />}

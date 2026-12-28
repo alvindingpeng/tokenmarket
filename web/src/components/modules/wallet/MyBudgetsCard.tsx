@@ -51,6 +51,7 @@ export function MyBudgetsCard() {
                         <SelectTrigger className='h-9 w-28 rounded-xl'><SelectValue /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value='day'>{t('day')}</SelectItem>
+                            <SelectItem value='week'>{t('week')}</SelectItem>
                             <SelectItem value='month'>{t('month')}</SelectItem>
                         </SelectContent>
                     </Select>
@@ -88,7 +89,7 @@ export function MyBudgetsCard() {
                         <li key={b.id} className='rounded-2xl border border-border p-3 space-y-2'>
                             <div className='flex items-center justify-between gap-2'>
                                 <span className='text-sm font-medium'>
-                                    {b.period === 'month' ? t('month') : t('day')} · {b.action === 'block' ? t('block') : t('warn')} · ${'$' + b.limit_amount.toFixed(2)}
+                                    {b.period === 'month' ? t('month') : b.period === 'week' ? t('week') : t('day')} · {b.action === 'block' ? t('block') : t('warn')} · ${'$' + b.limit_amount.toFixed(2)}
                                 </span>
                                 <span className='flex items-center gap-2'>
                                     <Switch checked={b.enabled} onCheckedChange={(checked) => update.mutate({ id: b.id, period: b.period, action: b.action, limit_amount: b.limit_amount, warn_ratio: b.warn_ratio, enabled: checked }, {

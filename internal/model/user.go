@@ -158,6 +158,7 @@ type User struct {
 	TOTPAttemptWindow   int64     `json:"-" gorm:"not null;default:0"`
 	InviteCode          *string   `json:"invite_code,omitempty" gorm:"size:16;uniqueIndex"`
 	InvitedBy           uint      `json:"invited_by,omitempty" gorm:"index;default:0"`
+	RegisterIP          string    `json:"register_ip,omitempty" gorm:"size:64;index;default:''"`
 	CreatedAt           time.Time `json:"created_at"`
 }
 
@@ -169,7 +170,8 @@ type UserLogin struct {
 	TOTPCode string `json:"totp_code"`
 	// TrustDevice 勾选后, 本次验码成功即把本机记 30 天 —— 期间登录只验密码, 不再要动态码。
 	// 它不是"记住密码"的替代: 密码每次都还要, 免掉的只是第二因子。
-	TrustDevice bool `json:"trust_device"`
+	TrustDevice    bool   `json:"trust_device"`
+	TurnstileToken string `json:"turnstile_token,omitempty"`
 }
 
 // UserRegister 注册请求; 不收 role, 角色由注册端点决定, 防止自提权。
@@ -182,12 +184,14 @@ type UserRegister struct {
 	EmailCode       string `json:"email_code"`
 	Reason          string `json:"reason"`      // 渠道商注册的申请说明。
 	InviteCode      string `json:"invite_code"` // 可选邀请码。
+	TurnstileToken  string `json:"turnstile_token,omitempty"`
 }
 
 // UserEmailCode 发送邮箱验证码请求; purpose: register(注册) | reset(找回密码)。
 type UserEmailCode struct {
-	Email   string `json:"email"`
-	Purpose string `json:"purpose"`
+	Email          string `json:"email"`
+	Purpose        string `json:"purpose"`
+	TurnstileToken string `json:"turnstile_token,omitempty"`
 }
 
 // UserForgotPassword 找回密码请求: 邮箱验证码通过后重设密码, 同样输入两遍。
@@ -196,6 +200,7 @@ type UserForgotPassword struct {
 	EmailCode       string `json:"email_code"`
 	Password        string `json:"password"`
 	PasswordConfirm string `json:"password_confirm"`
+	TurnstileToken  string `json:"turnstile_token,omitempty"`
 }
 
 type UserChangePassword struct {

@@ -85,6 +85,12 @@ func loadUser(id uint) (model.User, error) {
 
 // ReferralBindOnRegister links a newly registered user to an inviter by code and grants any configured signup bonus.
 func ReferralBindOnRegister(inviteeID uint, inviteCode string) error {
+	return ReferralBindOnRegisterWithIP(inviteeID, inviteCode, "")
+}
+
+// ReferralBindOnRegisterWithIP links a newly registered user to an inviter and blocks
+// self-referral signup bonuses when inviter and invitee share the same registration IP.
+func ReferralBindOnRegisterWithIP(inviteeID uint, inviteCode, clientIP string) error {
 	code := strings.ToUpper(strings.TrimSpace(inviteCode))
 	if code == "" || inviteeID == 0 {
 		return nil
@@ -102,6 +108,12 @@ func ReferralBindOnRegister(inviteeID uint, inviteCode string) error {
 
 	enabled, _ := SettingGetBool(model.SettingKeyReferralEnabled)
 	bonus := SettingGetFloat(model.SettingKeyReferralRegisterBonus)
+	blockSameIP, _ := SettingGetBool(model.SettingKeyReferralBlockSameIP)
+	ip := strings.TrimSpace(clientIP)
+	sameIPBlocked := blockSameIP && ip != "" && inviter.RegisterIP != "" && inviter.RegisterIP == ip
+	if sameIPBlocked {
+		_ = AuditLogAdd(context.Background(), inviteeID, "referral.self_invite_blocked", fmt.Sprintf("inviter:%d/invitee:%d", inviter.ID, inviteeID), "same register IP: "+ip)
+	}
 	var creditedInvitee bool
 
 	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
@@ -114,7 +126,7 @@ func ReferralBindOnRegister(inviteeID uint, inviteCode string) error {
 		if res.RowsAffected != 1 {
 			return nil
 		}
-		if !enabled || bonus <= 0 {
+		if !enabled || bonus <= 0 || sameIPBlocked {
 			return nil
 		}
 		sourceKey := fmt.Sprintf("reg:%d", inviteeID)

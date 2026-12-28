@@ -31,6 +31,15 @@ export interface APIKey {
     quota_input_tokens?: number;
     quota_output_tokens?: number;
     quota_reset_hour?: number;
+    // Phase 1: 精细化控制
+    allowed_ips?: string[];
+    model_mapping?: Record<string, string>;
+    rpm?: number;
+    tpm?: number;
+    concurrent?: number;
+    previous_key_prefix?: string;
+    previous_key_last4?: string;
+    previous_key_expire_at?: number;
 }
 
 /**
@@ -244,6 +253,17 @@ export function useDeleteAPIKey() {
     return useMutation({
         mutationFn: (id: number) =>
             apiRequest<null>(`/api/v1/apikey/delete/${id}`, { method: 'DELETE' }),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: apiKeyListQueryOptions.queryKey }),
+    });
+}
+
+export function useRotateAPIKey() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        gcTime: 0,
+        mutationFn: ({ id, grace_minutes }: { id: number; grace_minutes: number }) =>
+            apiRequest<APIKey>(`/api/v1/apikey/rotate/${id}`, { method: 'POST', body: { grace_minutes } }),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: apiKeyListQueryOptions.queryKey }),
     });
 }

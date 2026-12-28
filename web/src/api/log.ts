@@ -34,6 +34,7 @@ export interface RelayLogOverview {
     group_id: number;
     auto_task?: string; // 自动路由任务分类快照; 未进入实验时为空。
     auto_mode?: 'shadow' | 'active'; // 影子或主动路由。
+    usage_source?: string; // estimated 表示上游缺 usage 时由本地估算计费。
     api_key_name: string;
     usage: RelayUsage;
     cost: number;

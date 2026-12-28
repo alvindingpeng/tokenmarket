@@ -110,6 +110,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.AutoSessionBinding{},
 		&model.ModelReference{},
 		&model.APIKey{},
+		&model.GuardRule{},
 		&model.BillingRecord{},
 		&model.BalanceReservation{},
 		&model.BillingSettlementTask{},

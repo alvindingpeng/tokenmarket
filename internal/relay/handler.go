@@ -138,9 +138,24 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			return
 		}
 
+		// API Key 模型名映射(兼容写死模型名的客户端如 Cursor / Claude Code)。
+		origModel := metadata.Model
+		if rawMap, ok := c.Get("model_mapping"); ok {
+			if mapping, _ := rawMap.(map[string]string); len(mapping) > 0 {
+				if mapped := strings.TrimSpace(mapping[metadata.Model]); mapped != "" {
+					metadata.Model = mapped
+					if !isMultipart {
+						if updatedBody, sErr := sjson.SetBytes(raw.Body, "model", mapped); sErr == nil {
+							raw.Body = updatedBody
+						}
+					}
+				}
+			}
+		}
+
 		// API Key 限定了模型范围时只放行范围内的模型, 为空表示不限制。
 		if allowed, ok := c.Get("supported_models"); ok {
-			if names, _ := allowed.([]string); len(names) > 0 && !slices.Contains(names, metadata.Model) {
+			if names, _ := allowed.([]string); len(names) > 0 && !slices.Contains(names, metadata.Model) && !slices.Contains(names, origModel) {
 				rejectRequest(c, inbound, errors.New("model not supported by this api key"))
 				return
 			}
@@ -159,6 +174,22 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		if err != nil {
 			rejectRequest(c, inbound, errors.New("model not found"))
 			return
+		}
+
+		// 内容安全网关 (输入侧): 在预扣余额前拦截违规请求，或按规则脱敏文本。
+		if !isMediaProtocol(requestProtocol) && !isMultipart {
+			role := userRoleForGuard(keyUserID)
+			guardedBody, blockedReason, guardErr := op.GuardEvaluateInput(c.Request.Context(), raw.Body, keyUserID, role, c.GetInt("api_key_id"), metadata.Model)
+			if guardErr != nil {
+				response := inbound.TransformError(c.Request.Context(), &llm.ResponseError{
+					StatusCode: http.StatusBadRequest,
+					Detail:     llm.ErrorDetail{Message: guardBlockMessage(blockedReason), Type: "invalid_request_error", Code: "content_policy_violation"},
+				})
+				c.Data(response.StatusCode, "application/json", response.Body)
+				c.Abort()
+				return
+			}
+			raw.Body = guardedBody
 		}
 		session := autoSessionID(c.GetHeader("X-Switchyard-Session-ID"))
 		raw.Headers.Del("X-Switchyard-Session-ID")
@@ -195,6 +226,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		// 国家码只采信可信反代注入的头: 无边缘接入时这些头可被任意伪造, 采信等于把统计口径交给调用方。
 		clientCountry := geo.HeaderCountry(c.GetHeader, len(conf.AppConfig.Server.TrustedProxies) > 0)
 		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, bodyForLog, c.GetInt("api_key_id"), keyUserID, clientIP, clientCountry, group.RelayConfig.RequestTimeoutSeconds)
+		if !isMediaProtocol(requestProtocol) && !isMultipart {
+			request.setEstimatedInputTokens(EstimateRequestInputTokens(raw.Body))
+		}
 		var autoProtectionGroup model.Group
 		var autoProtectionTask autoTask
 		autoProtectionEngaged := false
@@ -1402,8 +1436,22 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				op.ChannelDailyStatsUpdate(channel.ID, metrics)
 				op.ChannelModelDailyStatsUpdate(channelModel.ID, metrics)
 				saveSession()
-				n, err := c.Writer.Write(result.body)
-				if err == nil && n != len(result.body) {
+				outBody := result.body
+				if !isMediaProtocol(requestProtocol) {
+					if guarded, blocked := applyOutputGuard(ctx, outBody, keyUserID, userRoleForGuard(keyUserID), c.GetInt("api_key_id"), metadata.Model); blocked {
+						request.markFailed(op.ErrContentBlocked, "", result.usage)
+						response := inbound.TransformError(ctx, &llm.ResponseError{
+							StatusCode: http.StatusBadRequest,
+							Detail:     llm.ErrorDetail{Message: op.ErrContentBlocked.Error(), Type: "invalid_request_error", Code: "content_policy_violation"},
+						})
+						c.Data(response.StatusCode, "application/json", response.Body)
+						return
+					} else {
+						outBody = guarded
+					}
+				}
+				n, err := c.Writer.Write(outBody)
+				if err == nil && n != len(outBody) {
 					err = io.ErrShortWrite
 				}
 				if n > 0 {
@@ -1411,13 +1459,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				}
 				if err != nil {
 					if ctx.Err() != nil {
-						request.markCanceled(ctx.Err(), string(result.body), result.usage)
+						request.markCanceled(ctx.Err(), string(outBody), result.usage)
 					} else {
-						request.markFailed(err, string(result.body), result.usage)
+						request.markFailed(err, string(outBody), result.usage)
 					}
 					return
 				}
-				request.markSucceeded(string(result.body), result.usage)
+				request.markSucceeded(string(outBody), result.usage)
 				return
 			}
 
@@ -1452,8 +1500,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					chunks = append(chunks, event)
 					// 每个事件计一个输出字符供日志页展示, 按节流间隔发布。
 					request.addOutput()
+					eventData := event.Data
+					if !isMediaProtocol(requestProtocol) && len(eventData) > 0 && eventData[0] == '{' {
+						if guarded, blocked := applyOutputGuard(ctx, eventData, keyUserID, userRoleForGuard(keyUserID), c.GetInt("api_key_id"), metadata.Model); blocked {
+							err = op.ErrContentBlocked
+							upstreamFailure = false
+							break
+						} else {
+							eventData = guarded
+						}
+					}
 					encoded.Reset()
-					if encodeErr := sse.Encode(&encoded, sse.Event{Id: event.LastEventID, Event: event.Type, Data: event.Data}); encodeErr != nil {
+					if encodeErr := sse.Encode(&encoded, sse.Event{Id: event.LastEventID, Event: event.Type, Data: eventData}); encodeErr != nil {
 						err = encodeErr
 						upstreamFailure = false
 						break

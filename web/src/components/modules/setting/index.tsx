@@ -8,6 +8,7 @@ import { sectionsFor, type SettingCardID, type SettingViewID } from './sections'
 
 const SettingAppearance = lazy(() => import('./Appearance').then((m) => ({ default: m.SettingAppearance })));
 const SettingSystem = lazy(() => import('./System').then((m) => ({ default: m.SettingSystem })));
+const SettingSecurity = lazy(() => import('./Security').then((m) => ({ default: m.SettingSecurity })));
 const SettingSystemInfo = lazy(() => import('./SystemInfo').then((m) => ({ default: m.SettingSystemInfo })));
 const SettingPlatform = lazy(() => import('./Platform').then((m) => ({ default: m.SettingPlatform })));
 const SettingLLMPrice = lazy(() => import('./LLMPrice').then((m) => ({ default: m.SettingLLMPrice })));
@@ -31,6 +32,7 @@ const SETTING_CARDS: Record<SettingCardID, () => ReactNode> = {
     systemInfo: () => <SettingSystemInfo />,
     info: () => <SettingInfo />,
     system: () => <SettingSystem />,
+    security: () => <SettingSecurity />,
     platform: () => <SettingPlatform />,
     payment: () => <SettingPayment />,
     llmPrice: () => <SettingLLMPrice />,

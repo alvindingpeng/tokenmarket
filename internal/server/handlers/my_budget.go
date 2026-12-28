@@ -62,6 +62,7 @@ func myCreateBudget(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 	budget, err := op.MyBudgetCreate(ctx, userID, model.SpendBudget{
+		APIKeyID:    input.APIKeyID,
 		Period:      input.Period,
 		Action:      input.Action,
 		LimitAmount: input.LimitAmount,

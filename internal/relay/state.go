@@ -58,6 +58,7 @@ type RequestState struct {
 	GroupID            int            `json:"group_id"`            // 承载本请求的分组 ID, 供界面按主键直接定位分组而不必按名称回查。
 	AutoTask           string         `json:"auto_task,omitempty"` // 自动路由任务分类快照。
 	AutoMode           string         `json:"auto_mode,omitempty"` // shadow / active。
+	UsageSource        string         `json:"usage_source,omitempty"` // upstream/空 或 estimated
 	APIKeyName         string         `json:"api_key_name"`        // 发起请求时的 API Key 名称。
 	Usage              llm.Usage      `json:"usage"`               // 请求结束时写入的展示用量。
 	Cost               float64        `json:"cost"`                // 请求结束时写入的累计费用（用户侧，含加价）。
@@ -77,6 +78,7 @@ type RequestState struct {
 
 	requestBody           string // 客户端原始请求体, 体积大故不进状态流, 由独立接口按需拉取。
 	responseBody          string // 聚合后的完整最终响应体, 同样按需拉取。
+	estimatedInputTokens  int64  // 入站估算输入 token, 供上游缺 usage 时兜底计费。
 	autoObserved          bool   // 任务分类与影子预测只需在请求内执行一次。
 	autoTask              autoTask
 	autoPredictionDetails string
@@ -636,6 +638,23 @@ func (r *RequestState) finishLocked(usage *llm.Usage) *billingLease {
 		r.requestCancel()
 	}
 	r.requestCancel = nil
+	if usage == nil && r.targetKind == model.MediaKindText &&
+		(r.Status == StatusSuccess || (r.Status == StatusCanceled && len(r.responseBody) > 0)) &&
+		op.UsageEstimateFallbackEnabled() {
+		estIn := r.estimatedInputTokens
+		if estIn <= 0 && r.requestBody != "" {
+			estIn = EstimateRequestInputTokens([]byte(r.requestBody))
+		}
+		estOut := EstimateResponseOutputTokens(r.responseBody)
+		if estIn > 0 || estOut > 0 {
+			usage = &llm.Usage{
+				PromptTokens:     estIn,
+				CompletionTokens: estOut,
+				TotalTokens:      estIn + estOut,
+			}
+			r.UsageSource = "estimated"
+		}
+	}
 	if usage != nil {
 		r.Usage = *usage
 	}
@@ -693,6 +712,15 @@ func (r *RequestState) finishLocked(usage *llm.Usage) *billingLease {
 
 	trimLocked()
 	return lease
+}
+
+func (r *RequestState) setEstimatedInputTokens(tokens int64) {
+	if r == nil || tokens <= 0 {
+		return
+	}
+	mu.Lock()
+	r.estimatedInputTokens = tokens
+	mu.Unlock()
 }
 
 // trimLocked 裁剪终态历史: 超出 maxFinished 的最旧记录整条丢弃, 超出 maxBodyKeep 的只释放正文。
@@ -796,6 +824,7 @@ func (r *RequestState) settleBillingLocked(usage *llm.Usage) {
 		FxRate:          r.targetFx.Rate,
 		FxDay:           r.targetFx.Day,
 		PriceSource:     "channel_model",
+		UsageSource:     r.UsageSource,
 		InputToken:      read,
 		OutputToken:     output,
 		CacheReadToken:  cacheRead,
@@ -853,6 +882,9 @@ func (r *RequestState) settleBillingLocked(usage *llm.Usage) {
 		}
 		markHandled()
 		return
+	}
+	if r.targetKind == model.MediaKindText && r.UsageSource == "estimated" {
+		record.PriceSource = "channel_model_estimated"
 	}
 	record.UserCost = userCost
 	record.OwnerRevenue = ownerRevenue

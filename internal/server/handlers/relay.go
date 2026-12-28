@@ -57,5 +57,9 @@ func init() {
 		AddRoute(
 			router.NewRoute("/audio/transcriptions", http.MethodPost).
 				Handle(relay.ForwardAudioTranscription()),
+		).
+		AddRoute(
+			router.NewRoute("/moderations", http.MethodPost).
+				Handle(relay.ForwardModeration()),
 		)
 }

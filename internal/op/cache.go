@@ -59,6 +59,9 @@ func InitCache() error {
 	if err := runStep("channel key usage", channelKeyUsageRefreshCache); err != nil {
 		return err
 	}
+	if err := runStep("guard rules", guardRefreshCache); err != nil {
+		return err
+	}
 
 	log.Infof("cache init complete in %s", time.Since(started).Round(time.Millisecond))
 

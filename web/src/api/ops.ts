@@ -535,7 +535,7 @@ export type SpendBudget = {
     id: number;
     user_id: number;
     api_key_id: number;
-    period: 'day' | 'month';
+    period: 'day' | 'week' | 'month';
     action: 'warn' | 'block';
     limit_amount: number;
     warn_ratio: number;
