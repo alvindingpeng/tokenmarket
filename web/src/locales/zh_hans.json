@@ -963,7 +963,39 @@
       "ruleMeta": "≥ {tokens} · 保留 {turns} 轮",
       "ruleHits": "触发 {count} 次",
       "ruleSaved": "节省 {tokens} tokens",
-      "optOutHint": "单次请求可携带请求头 X-Switchyard-Compact: off 临时跳过压缩；触发压缩时将返回 X-Switchyard-Compacted、X-Switchyard-Tokens-Before 与 X-Switchyard-Tokens-After。"
+      "optOutHint": "单次请求可携带请求头 X-Switchyard-Compact: off 临时跳过压缩；触发压缩时将返回 X-Switchyard-Compacted、X-Switchyard-Tokens-Before 与 X-Switchyard-Tokens-After。",
+      "testRule": "模拟测试",
+      "preview": {
+        "title": "模拟测试规则：{pattern}",
+        "desc": "使用内置的多轮工具调用模拟会话进行干跑测算，不会发起真实摘要模型调用或扣除余额。",
+        "protocolLabel": "请求协议",
+        "protocol": {
+          "responses": "Responses API",
+          "openai": "OpenAI Chat",
+          "anthropic": "Anthropic"
+        },
+        "sampleLabel": "会话规模",
+        "sample": {
+          "standard": "标准会话 (~45K)",
+          "large": "超长会话 (~300K)"
+        },
+        "run": "运行测算",
+        "compacted": "已触发压缩",
+        "notCompacted": "未触发压缩",
+        "before": "压缩前",
+        "after": "压缩后",
+        "saved": "预计节省",
+        "strategy": "命中策略",
+        "wouldSummarize": "将升级摘要",
+        "wouldSummarizeHint": "混合模式剪裁后仍高于阈值，实际请求时将进一步调用摘要模型压缩（本次干跑未发起真实调用）。",
+        "reason": {
+          "compacted": "已达到触发阈值并成功压缩历史轮次。",
+          "below_trigger_threshold": "未达到触发阈值：模拟会话约 {before} tokens，低于规则阈值 {threshold} tokens。可切换「超长会话」测试，或适当调低阈值。",
+          "within_keep_recent_turns": "未达到可压缩轮数：所有轮次均在「保留最近 {turns} 轮」保护范围内。",
+          "no_reducible_content": "未找到可进一步缩减的旧内容。",
+          "invalid_body": "模拟请求体格式无效。"
+        }
+      }
     }
   },
   "group": {

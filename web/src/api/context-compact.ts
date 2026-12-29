@@ -83,3 +83,38 @@ export function useDeleteContextCompactRule() {
         onSuccess: () => void qc.invalidateQueries({ queryKey: QUERY_KEY }),
     });
 }
+
+export type CompactPreviewProtocol = 'responses' | 'openai' | 'anthropic';
+
+export interface ContextCompactPreviewRequest {
+    rule_id?: number;
+    rule?: ContextCompactRuleInput;
+    protocol: CompactPreviewProtocol;
+    sample_turns?: number;
+    sample_tool_len?: number;
+}
+
+export interface ContextCompactPreviewResponse {
+    protocol: CompactPreviewProtocol;
+    model_pattern: string;
+    trigger_tokens: number;
+    keep_recent_turns: number;
+    tokens_before: number;
+    tokens_after: number;
+    tokens_saved: number;
+    saved_percent: number;
+    compacted: boolean;
+    strategy_used: string;
+    would_summarize: boolean;
+    reason: 'compacted' | 'below_trigger_threshold' | 'within_keep_recent_turns' | 'no_reducible_content' | 'invalid_body';
+}
+
+export function usePreviewContextCompact() {
+    return useMutation({
+        mutationFn: (input: ContextCompactPreviewRequest) =>
+            apiRequest<ContextCompactPreviewResponse>('/api/v1/context-compact/preview', {
+                method: 'POST',
+                body: input,
+            }),
+    });
+}

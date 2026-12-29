@@ -963,7 +963,39 @@
       "ruleMeta": "≥ {tokens} · 保留 {turns} 輪",
       "ruleHits": "觸發 {count} 次",
       "ruleSaved": "節省 {tokens} tokens",
-      "optOutHint": "單次請求可攜帶請求頭 X-Switchyard-Compact: off 臨時跳過壓縮；觸發壓縮時將回傳 X-Switchyard-Compacted、X-Switchyard-Tokens-Before 與 X-Switchyard-Tokens-After。"
+      "optOutHint": "單次請求可攜帶請求頭 X-Switchyard-Compact: off 臨時跳過壓縮；觸發壓縮時將回傳 X-Switchyard-Compacted、X-Switchyard-Tokens-Before 與 X-Switchyard-Tokens-After。",
+      "testRule": "模擬測試",
+      "preview": {
+        "title": "模擬測試規則：{pattern}",
+        "desc": "使用內建的多輪工具呼叫模擬會話進行乾跑測算，不會發起真實摘要模型呼叫或扣除餘額。",
+        "protocolLabel": "請求協議",
+        "protocol": {
+          "responses": "Responses API",
+          "openai": "OpenAI Chat",
+          "anthropic": "Anthropic"
+        },
+        "sampleLabel": "會話規模",
+        "sample": {
+          "standard": "標準會話 (~45K)",
+          "large": "超長會話 (~300K)"
+        },
+        "run": "執行測算",
+        "compacted": "已觸發壓縮",
+        "notCompacted": "未觸發壓縮",
+        "before": "壓縮前",
+        "after": "壓縮後",
+        "saved": "預計節省",
+        "strategy": "命中策略",
+        "wouldSummarize": "將升級摘要",
+        "wouldSummarizeHint": "混合模式剪裁後仍高於閾值，實際請求時將進一步呼叫摘要模型壓縮（本次乾跑未發起真實呼叫）。",
+        "reason": {
+          "compacted": "已達到觸發閾值並成功壓縮歷史輪次。",
+          "below_trigger_threshold": "未達到觸發閾值：模擬會話約 {before} tokens，低於規則閾值 {threshold} tokens。可切換「超長會話」測試，或適當調低閾值。",
+          "within_keep_recent_turns": "未達到可壓縮輪數：所有輪次均在「保留最近 {turns} 輪」保護範圍內。",
+          "no_reducible_content": "未找到可進一步縮減的舊內容。",
+          "invalid_body": "模擬請求體格式無效。"
+        }
+      }
     }
   },
   "group": {

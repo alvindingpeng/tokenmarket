@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { Loader2, Minimize2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { FlaskConical, Loader2, Minimize2, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     useContextCompactRules,
     useCreateContextCompactRule,
     useDeleteContextCompactRule,
+    usePreviewContextCompact,
     useUpdateContextCompactRule,
+    type CompactPreviewProtocol,
     type CompactStrategy,
+    type ContextCompactPreviewResponse,
     type ContextCompactRule,
 } from '@/api/context-compact';
 import { useGroupList } from '@/api/group';
@@ -33,6 +36,7 @@ export function SettingContextCompact() {
     const createMut = useCreateContextCompactRule();
     const updateMut = useUpdateContextCompactRule();
     const deleteMut = useDeleteContextCompactRule();
+    const previewMut = usePreviewContextCompact();
 
     const modelOptions = useMemo(() => {
         const set = new Set<string>();
@@ -44,6 +48,33 @@ export function SettingContextCompact() {
 
     const [editingId, setEditingId] = useState<number | null>(null);
     const [showForm, setShowForm] = useState(false);
+    const [testingRule, setTestingRule] = useState<ContextCompactRule | null>(null);
+    const [previewProtocol, setPreviewProtocol] = useState<CompactPreviewProtocol>('responses');
+    const [sampleSize, setSampleSize] = useState<'standard' | 'large'>('large');
+    const [previewResult, setPreviewResult] = useState<ContextCompactPreviewResponse | null>(null);
+
+    const openTest = (rule: ContextCompactRule) => {
+        setTestingRule(rule);
+        setPreviewResult(null);
+        setSampleSize(rule.trigger_tokens >= 100000 ? 'large' : 'standard');
+    };
+
+    const runPreview = async () => {
+        if (!testingRule) return;
+        const turns = sampleSize === 'large' ? 36 : 18;
+        const toolLen = sampleSize === 'large' ? 32000 : 10000;
+        try {
+            const res = await previewMut.mutateAsync({
+                rule_id: testingRule.id,
+                protocol: previewProtocol,
+                sample_turns: turns,
+                sample_tool_len: toolLen,
+            });
+            setPreviewResult(res);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : t('contextCompact.saveFailed'));
+        }
+    };
     const [modelPattern, setModelPattern] = useState('*');
     const [strategy, setStrategy] = useState<CompactStrategy>('hybrid');
     const [triggerTokens, setTriggerTokens] = useState('32000');
@@ -312,6 +343,17 @@ export function SettingContextCompact() {
                             </div>
                             <div className="flex items-center gap-1.5">
                                 <Switch checked={rule.enabled} onCheckedChange={(v) => void handleToggle(rule, v)} />
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 px-2"
+                                    title={t('contextCompact.testRule')}
+                                    aria-label={t('contextCompact.testRule')}
+                                    onClick={() => openTest(rule)}
+                                >
+                                    <FlaskConical className="size-3.5" />
+                                </Button>
                                 <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => openEdit(rule)}>
                                     <Pencil className="size-3.5" />
                                 </Button>
@@ -327,6 +369,136 @@ export function SettingContextCompact() {
                             </div>
                         </div>
                     ))}
+                </div>
+            )}
+
+            {testingRule && (
+                <div className="space-y-3 rounded-2xl border border-primary/25 bg-muted/20 p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                <FlaskConical className="size-3.5 text-primary" />
+                                <span>{t('contextCompact.preview.title', { pattern: testingRule.model_pattern })}</span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">{t('contextCompact.preview.desc')}</p>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 w-6 p-0"
+                            onClick={() => {
+                                setTestingRule(null);
+                                setPreviewResult(null);
+                            }}
+                        >
+                            <X className="size-3.5" />
+                        </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-3">
+                        <div className="space-y-1">
+                            <div className="text-[11px] text-muted-foreground">{t('contextCompact.preview.protocolLabel')}</div>
+                            <div className="flex flex-wrap gap-1">
+                                {(['responses', 'openai', 'anthropic'] as const).map((p) => (
+                                    <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => setPreviewProtocol(p)}
+                                        className={cn(
+                                            'rounded-lg border px-2.5 py-1 text-[11px] transition-colors',
+                                            previewProtocol === p
+                                                ? 'border-primary bg-primary/10 font-medium text-primary'
+                                                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        {t(`contextCompact.preview.protocol.${p}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <div className="text-[11px] text-muted-foreground">{t('contextCompact.preview.sampleLabel')}</div>
+                            <div className="flex flex-wrap gap-1">
+                                {(['standard', 'large'] as const).map((s) => (
+                                    <button
+                                        key={s}
+                                        type="button"
+                                        onClick={() => setSampleSize(s)}
+                                        className={cn(
+                                            'rounded-lg border px-2.5 py-1 text-[11px] transition-colors',
+                                            sampleSize === s
+                                                ? 'border-primary bg-primary/10 font-medium text-primary'
+                                                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        {t(`contextCompact.preview.sample.${s}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="ml-auto h-7 rounded-xl text-xs"
+                            disabled={previewMut.isPending}
+                            onClick={() => void runPreview()}
+                        >
+                            {previewMut.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
+                            {t('contextCompact.preview.run')}
+                        </Button>
+                    </div>
+
+                    {previewResult && (
+                        <div className="space-y-2 rounded-xl border border-border/70 bg-background/80 p-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant={previewResult.compacted ? 'default' : 'secondary'} className="text-[10px]">
+                                    {previewResult.compacted
+                                        ? t('contextCompact.preview.compacted')
+                                        : t('contextCompact.preview.notCompacted')}
+                                </Badge>
+                                {previewResult.would_summarize && (
+                                    <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-300">
+                                        {t('contextCompact.preview.wouldSummarize')}
+                                    </Badge>
+                                )}
+                                <span className="text-[11px] text-muted-foreground">
+                                    {t(`contextCompact.preview.reason.${previewResult.reason}`, {
+                                        before: formatTokens(previewResult.tokens_before),
+                                        threshold: formatTokens(previewResult.trigger_tokens),
+                                        turns: previewResult.keep_recent_turns,
+                                    })}
+                                </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                <div className="rounded-lg bg-muted/40 px-2.5 py-1.5">
+                                    <div className="text-[10px] text-muted-foreground">{t('contextCompact.preview.before')}</div>
+                                    <div className="text-xs font-semibold tabular-nums">{formatTokens(previewResult.tokens_before)}</div>
+                                </div>
+                                <div className="rounded-lg bg-muted/40 px-2.5 py-1.5">
+                                    <div className="text-[10px] text-muted-foreground">{t('contextCompact.preview.after')}</div>
+                                    <div className="text-xs font-semibold tabular-nums">{formatTokens(previewResult.tokens_after)}</div>
+                                </div>
+                                <div className="rounded-lg bg-muted/40 px-2.5 py-1.5">
+                                    <div className="text-[10px] text-muted-foreground">{t('contextCompact.preview.saved')}</div>
+                                    <div className="text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                        {formatTokens(previewResult.tokens_saved)} ({previewResult.saved_percent}%)
+                                    </div>
+                                </div>
+                                <div className="rounded-lg bg-muted/40 px-2.5 py-1.5">
+                                    <div className="text-[10px] text-muted-foreground">{t('contextCompact.preview.strategy')}</div>
+                                    <div className="text-xs font-semibold font-mono">{previewResult.strategy_used || '—'}</div>
+                                </div>
+                            </div>
+
+                            {previewResult.would_summarize && (
+                                <p className="text-[11px] text-amber-700 dark:text-amber-300">{t('contextCompact.preview.wouldSummarizeHint')}</p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

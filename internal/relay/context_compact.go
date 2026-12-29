@@ -18,6 +18,7 @@ import (
 	"github.com/alvindingpeng/switchyard/internal/conf"
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
+	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -33,13 +34,15 @@ const (
 
 // ContextCompactResult summarizes what the context compression engine did for a request.
 type ContextCompactResult struct {
-	Compacted    bool
-	RuleID       uint
-	StrategyUsed string
-	TokensBefore int64
-	TokensAfter  int64
-	TokensSaved  int64
-	CacheHit     bool
+	Compacted      bool
+	RuleID         uint
+	StrategyUsed   string
+	TokensBefore   int64
+	TokensAfter    int64
+	TokensSaved    int64
+	CacheHit       bool
+	WouldSummarize bool
+	SkipReason     string
 }
 
 // summaryCallerFunc executes a summary LLM call; swappable in unit tests.
@@ -212,8 +215,19 @@ func ApplyContextCompact(c *gin.Context, rawBody []byte, protocol model.Protocol
 	if !ok {
 		return rawBody, ContextCompactResult{}
 	}
-	outBody, res := runContextCompact(c.Request.Context(), rawBody, protocol, rule, userID, apiKeyID, modelName)
+	outBody, res := runContextCompact(c.Request.Context(), rawBody, protocol, rule, userID, apiKeyID, modelName, false)
 	if res.Compacted {
+		log.Info("context compact applied",
+			"rule_id", res.RuleID,
+			"user_id", userID,
+			"model", modelName,
+			"protocol", protocol,
+			"strategy", res.StrategyUsed,
+			"tokens_before", res.TokensBefore,
+			"tokens_after", res.TokensAfter,
+			"tokens_saved", res.TokensSaved,
+			"cache_hit", res.CacheHit,
+		)
 		c.Header("X-Switchyard-Compacted", "1")
 		c.Header("X-Switchyard-Tokens-Before", strconv.FormatInt(res.TokensBefore, 10))
 		c.Header("X-Switchyard-Tokens-After", strconv.FormatInt(res.TokensAfter, 10))
@@ -227,40 +241,46 @@ func ApplyContextCompact(c *gin.Context, rawBody []byte, protocol model.Protocol
 
 // PreviewContextCompact executes compaction for a given rule without touching headers or DB stats.
 func PreviewContextCompact(body []byte, protocol model.Protocol, rule model.ContextCompactRule) ([]byte, ContextCompactResult) {
-	return runContextCompact(context.Background(), body, protocol, rule, rule.UserID, 0, rule.ModelPattern)
+	return runContextCompact(context.Background(), body, protocol, rule, rule.UserID, 0, rule.ModelPattern, false)
 }
 
-func runContextCompact(ctx context.Context, rawBody []byte, protocol model.Protocol, rule model.ContextCompactRule, userID uint, apiKeyID int, requestModel string) ([]byte, ContextCompactResult) {
+// DryRunContextCompact simulates compaction without invoking any upstream summary LLM or mutating DB/cache state.
+func DryRunContextCompact(body []byte, protocol model.Protocol, rule model.ContextCompactRule) ([]byte, ContextCompactResult) {
+	return runContextCompact(context.Background(), body, protocol, rule, rule.UserID, 0, rule.ModelPattern, true)
+}
+
+func dryRunPlaceholderSummary(maxTokens int) string {
+	targetWords := min(max(maxTokens/4, 32), 180)
+	var b strings.Builder
+	b.WriteString("[Dry-run simulated summary placeholder preserving goals, file paths, decisions, and pending tasks.")
+	for i := 0; i < targetWords/6; i++ {
+		b.WriteString(" Key technical fact retained.")
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func runContextCompact(ctx context.Context, rawBody []byte, protocol model.Protocol, rule model.ContextCompactRule, userID uint, apiKeyID int, requestModel string, dryRun bool) ([]byte, ContextCompactResult) {
 	if !gjson.ValidBytes(rawBody) {
-		return rawBody, ContextCompactResult{}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, SkipReason: "invalid_body"}
 	}
 	before := EstimateRequestInputTokens(rawBody)
 	if before < int64(rule.TriggerTokens) {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{
+			RuleID:       rule.ID,
+			TokensBefore: before,
+			TokensAfter:  before,
+			SkipReason:   "below_trigger_threshold",
+		}
 	}
 
 	switch protocol {
 	case model.ProtocolOpenAIResponse:
-		pruned, changed := pruneResponsesBody(rawBody, rule)
-		if !changed {
-			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
-		}
-		after := EstimateRequestInputTokens(pruned)
-		if after >= before {
-			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
-		}
-		return pruned, ContextCompactResult{
-			Compacted:    true,
-			RuleID:       rule.ID,
-			StrategyUsed: model.CompactStrategyPrune,
-			TokensBefore: before,
-			TokensAfter:  after,
-			TokensSaved:  before - after,
-		}
+		return compactResponsesBody(ctx, rawBody, rule, userID, apiKeyID, requestModel, before, dryRun)
 	case model.ProtocolAnthropicMessage:
-		return compactMessagesBody(ctx, rawBody, true, rule, userID, apiKeyID, requestModel, before)
+		return compactMessagesBody(ctx, rawBody, true, rule, userID, apiKeyID, requestModel, before, dryRun)
 	default:
-		return compactMessagesBody(ctx, rawBody, false, rule, userID, apiKeyID, requestModel, before)
+		return compactMessagesBody(ctx, rawBody, false, rule, userID, apiKeyID, requestModel, before, dryRun)
 	}
 }
 
@@ -506,14 +526,15 @@ func compactMessagesBody(
 	apiKeyID int,
 	requestModel string,
 	before int64,
+	dryRun bool,
 ) ([]byte, ContextCompactResult) {
 	msgsRaw := gjson.GetBytes(rawBody, "messages")
 	if !msgsRaw.IsArray() {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "invalid_body"}
 	}
 	var allMsgs []map[string]any
 	if err := json.Unmarshal([]byte(msgsRaw.Raw), &allMsgs); err != nil || len(allMsgs) == 0 {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "invalid_body"}
 	}
 
 	var leadingSys []map[string]any
@@ -536,7 +557,7 @@ func compactMessagesBody(
 		keepRecent = 1
 	}
 	if len(units) <= keepRecent {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "within_keep_recent_turns"}
 	}
 	splitIdx := len(units) - keepRecent
 	olderUnits := units[:splitIdx]
@@ -557,6 +578,9 @@ func compactMessagesBody(
 	// Step A: Prune older units (used directly for prune, or first pass for hybrid).
 	prunedOlder := olderUnits
 	pruneChanged := false
+	var prunedBody []byte
+	var prunedOK bool
+	var afterPrune int64 = before
 	if rule.Strategy == model.CompactStrategyPrune || rule.Strategy == model.CompactStrategyHybrid {
 		nextOlder := make([][]map[string]any, 0, len(olderUnits))
 		for _, u := range olderUnits {
@@ -567,9 +591,9 @@ func compactMessagesBody(
 			}
 		}
 		prunedOlder = nextOlder
-		prunedBody, ok := buildBody(prunedOlder, recentUnits)
-		if ok && pruneChanged {
-			afterPrune := EstimateRequestInputTokens(prunedBody)
+		prunedBody, prunedOK = buildBody(prunedOlder, recentUnits)
+		if prunedOK && pruneChanged {
+			afterPrune = EstimateRequestInputTokens(prunedBody)
 			if rule.Strategy == model.CompactStrategyPrune || afterPrune <= int64(rule.TriggerTokens) {
 				if afterPrune < before {
 					return prunedBody, ContextCompactResult{
@@ -582,58 +606,78 @@ func compactMessagesBody(
 					}
 				}
 				if rule.Strategy == model.CompactStrategyPrune {
-					return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+					return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
 				}
 			}
 		} else if rule.Strategy == model.CompactStrategyPrune {
-			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
 		}
 	}
 
-	// Step B: Summarize older units using prefix-cached summary model call.
+	// Step B: Summarize older units using prefix-cached summary model call (skipped in dryRun).
 	transcript := buildTranscriptForSummary(prunedOlder)
 	summaryModel := strings.TrimSpace(rule.SummaryModel)
 	if summaryModel == "" {
 		summaryModel = requestModel
 	}
-	hashInput := fmt.Sprintf("%d|%s|%s|%s", userID, summaryModel, rule.SummaryPrompt, transcript)
-	sum := sha256.Sum256([]byte(hashInput))
-	cacheKey := hex.EncodeToString(sum[:])
-
+	var summaryText string
 	cacheHit := false
-	summaryText, ok := compactCacheGet(cacheKey)
-	if ok {
-		cacheHit = true
+	if dryRun {
+		if rule.Strategy == model.CompactStrategyHybrid && pruneChanged && prunedOK && afterPrune < before {
+			return prunedBody, ContextCompactResult{
+				Compacted:      true,
+				RuleID:         rule.ID,
+				StrategyUsed:   model.CompactStrategyHybrid,
+				TokensBefore:   before,
+				TokensAfter:    afterPrune,
+				TokensSaved:    before - afterPrune,
+				WouldSummarize: true,
+			}
+		}
+		summaryText = dryRunPlaceholderSummary(rule.SummaryMaxTokens)
 	} else {
-		var err error
-		summaryText, err = compactSummaryCaller(
-			ctx,
-			apiKeyID,
-			summaryModel,
-			"Summarize the following earlier conversation turns:\n\n"+transcript,
-			rule.SummaryMaxTokens,
-			rule.SummaryPrompt,
-		)
-		if err != nil {
-			// Graceful fallback to prune result so summarization failure never breaks inference.
-			if pruneChanged {
-				if prunedBody, ok2 := buildBody(prunedOlder, recentUnits); ok2 {
-					afterPrune := EstimateRequestInputTokens(prunedBody)
-					if afterPrune < before {
-						return prunedBody, ContextCompactResult{
-							Compacted:    true,
-							RuleID:       rule.ID,
-							StrategyUsed: model.CompactStrategyPrune,
-							TokensBefore: before,
-							TokensAfter:  afterPrune,
-							TokensSaved:  before - afterPrune,
-						}
+		hashInput := fmt.Sprintf("%d|%s|%s|%s", userID, summaryModel, rule.SummaryPrompt, transcript)
+		sum := sha256.Sum256([]byte(hashInput))
+		cacheKey := hex.EncodeToString(sum[:])
+
+		var ok bool
+		summaryText, ok = compactCacheGet(cacheKey)
+		if ok {
+			cacheHit = true
+		} else {
+			var err error
+			summaryText, err = compactSummaryCaller(
+				ctx,
+				apiKeyID,
+				summaryModel,
+				"Summarize the following earlier conversation turns:\n\n"+transcript,
+				rule.SummaryMaxTokens,
+				rule.SummaryPrompt,
+			)
+			if err != nil {
+				log.Warn("context compact summary failed",
+					"rule_id", rule.ID,
+					"user_id", userID,
+					"model", requestModel,
+					"summary_model", summaryModel,
+					"fallback_pruned", pruneChanged,
+					"err", err,
+				)
+				// Graceful fallback to prune result so summarization failure never breaks inference.
+				if pruneChanged && prunedOK && afterPrune < before {
+					return prunedBody, ContextCompactResult{
+						Compacted:    true,
+						RuleID:       rule.ID,
+						StrategyUsed: model.CompactStrategyPrune,
+						TokensBefore: before,
+						TokensAfter:  afterPrune,
+						TokensSaved:  before - afterPrune,
 					}
 				}
+				return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
 			}
-			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+			compactCacheSet(cacheKey, summaryText)
 		}
-		compactCacheSet(cacheKey, summaryText)
 	}
 
 	summaryContent := compactSummaryPrefixTag + "\n" + strings.TrimSpace(summaryText)
@@ -659,64 +703,406 @@ func compactMessagesBody(
 
 	nextBody, built := buildBody([][]map[string]any{summaryMsgs}, recentUnits)
 	if !built {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
 	}
 	after := EstimateRequestInputTokens(nextBody)
 	if after >= before {
-		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before}
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
 	}
 	used := model.CompactStrategySummarize
 	if rule.Strategy == model.CompactStrategyHybrid && pruneChanged {
 		used = model.CompactStrategyHybrid
 	}
 	return nextBody, ContextCompactResult{
-		Compacted:    true,
-		RuleID:       rule.ID,
-		StrategyUsed: used,
-		TokensBefore: before,
-		TokensAfter:  after,
-		TokensSaved:  before - after,
-		CacheHit:     cacheHit,
+		Compacted:      true,
+		RuleID:         rule.ID,
+		StrategyUsed:   used,
+		TokensBefore:   before,
+		TokensAfter:    after,
+		TokensSaved:    before - after,
+		CacheHit:       cacheHit,
+		WouldSummarize: dryRun,
 	}
 }
 
-func pruneResponsesBody(rawBody []byte, rule model.ContextCompactRule) ([]byte, bool) {
-	inp := gjson.GetBytes(rawBody, "input")
-	if !inp.IsArray() {
-		return rawBody, false
-	}
-	var items []map[string]any
-	if err := json.Unmarshal([]byte(inp.Raw), &items); err != nil {
-		return rawBody, false
-	}
-	if len(items) <= rule.KeepRecentTurns {
-		return rawBody, false
-	}
-	cutoff := len(items) - rule.KeepRecentTurns
-	changed := false
-	for i := 0; i < cutoff; i++ {
-		itemType, _ := items[i]["type"].(string)
-		if itemType == "function_call_output" {
-			if out, ok := items[i]["output"].(string); ok {
-				if tr, did := truncateMiddle(out, rule.MaxToolResultChars); did {
-					items[i]["output"] = tr
-					changed = true
-				}
+func getItemType(item map[string]any) string {
+	t, _ := item["type"].(string)
+	return strings.ToLower(strings.TrimSpace(t))
+}
+
+func isResponsesToolCall(item map[string]any) bool {
+	t := getItemType(item)
+	return t == "function_call" || t == "custom_tool_call"
+}
+
+func isResponsesToolOutput(item map[string]any) bool {
+	t := getItemType(item)
+	return t == "function_call_output" || t == "custom_tool_call_output"
+}
+
+// groupResponsesTurns groups OpenAI Responses API input[] items into indivisible atomic units
+// so reasoning + function_call/custom_tool_call + function_call_output/custom_tool_call_output
+// sequences are never split mid-pair.
+func groupResponsesTurns(items []map[string]any) [][]map[string]any {
+	var units [][]map[string]any
+	for i := 0; i < len(items); {
+		t := getItemType(items[i])
+		if t == "reasoning" && i+1 < len(items) && isResponsesToolCall(items[i+1]) {
+			unit := []map[string]any{items[i]}
+			j := i + 1
+			for j < len(items) && isResponsesToolCall(items[j]) {
+				unit = append(unit, items[j])
+				j++
 			}
+			for j < len(items) && isResponsesToolOutput(items[j]) {
+				unit = append(unit, items[j])
+				j++
+			}
+			units = append(units, unit)
+			i = j
+			continue
 		}
-		if s, ok := items[i]["content"].(string); ok && len([]rune(s)) > max(4000, rule.MaxToolResultChars*3) {
-			if tr, did := truncateMiddle(s, max(4000, rule.MaxToolResultChars*3)); did {
-				items[i]["content"] = tr
+		if isResponsesToolCall(items[i]) {
+			unit := []map[string]any{items[i]}
+			j := i + 1
+			for j < len(items) && isResponsesToolCall(items[j]) {
+				unit = append(unit, items[j])
+				j++
+			}
+			for j < len(items) && isResponsesToolOutput(items[j]) {
+				unit = append(unit, items[j])
+				j++
+			}
+			units = append(units, unit)
+			i = j
+			continue
+		}
+		units = append(units, []map[string]any{items[i]})
+		i++
+	}
+	return units
+}
+
+func truncateTextParts(arr []any, maxChars int, partTypes map[string]bool) bool {
+	changed := false
+	for _, blk := range arr {
+		bm, ok := blk.(map[string]any)
+		if !ok {
+			continue
+		}
+		bt, _ := bm["type"].(string)
+		if partTypes != nil && !partTypes[strings.ToLower(strings.TrimSpace(bt))] {
+			continue
+		}
+		if txt, ok := bm["text"].(string); ok {
+			if tr, did := truncateMiddle(txt, maxChars); did {
+				bm["text"] = tr
 				changed = true
 			}
 		}
 	}
-	if !changed {
-		return rawBody, false
+	return changed
+}
+
+var responsesTextPartTypes = map[string]bool{
+	"input_text":  true,
+	"output_text": true,
+	"text":        true,
+}
+
+func pruneResponsesUnit(unit []map[string]any, maxToolChars int) ([][]map[string]any, bool) {
+	maxTextChars := max(4000, maxToolChars*3)
+	changed := false
+	out := make([]map[string]any, 0, len(unit))
+	for _, rawItem := range unit {
+		itemType := getItemType(rawItem)
+		if itemType == "reasoning" {
+			changed = true
+			continue
+		}
+		item := cloneJSONMap(rawItem)
+		if isResponsesToolOutput(item) {
+			switch ov := item["output"].(type) {
+			case string:
+				if tr, did := truncateMiddle(ov, maxToolChars); did {
+					item["output"] = tr
+					changed = true
+				}
+			case []any:
+				if truncateTextParts(ov, maxToolChars, nil) {
+					changed = true
+				}
+			}
+		}
+		switch cv := item["content"].(type) {
+		case string:
+			if len([]rune(cv)) > maxTextChars {
+				if tr, did := truncateMiddle(cv, maxTextChars); did {
+					item["content"] = tr
+					changed = true
+				}
+			}
+		case []any:
+			if truncateTextParts(cv, maxTextChars, responsesTextPartTypes) {
+				changed = true
+			}
+		}
+		out = append(out, item)
 	}
-	next, err := sjson.SetBytes(rawBody, "input", items)
-	if err != nil {
-		return rawBody, false
+	if len(out) == 0 {
+		return nil, changed
 	}
-	return next, true
+	return [][]map[string]any{out}, changed
+}
+
+func buildResponsesTranscriptForSummary(units [][]map[string]any) string {
+	var b strings.Builder
+	for _, u := range units {
+		for _, item := range u {
+			t := getItemType(item)
+			switch {
+			case t == "function_call" || t == "custom_tool_call":
+				name, _ := item["name"].(string)
+				argRaw := ""
+				if s, ok := item["arguments"].(string); ok {
+					argRaw = s
+				} else if s, ok := item["input"].(string); ok {
+					argRaw = s
+				}
+				tr, _ := truncateMiddle(argRaw, 500)
+				fmt.Fprintf(&b, "### %s\n[%s: %s(%s)]\n\n", strings.ToUpper(t), t, name, tr)
+			case isResponsesToolOutput(item):
+				var raw string
+				switch ov := item["output"].(type) {
+				case string:
+					raw = ov
+				default:
+					mb, _ := json.Marshal(ov)
+					raw = string(mb)
+				}
+				tr, _ := truncateMiddle(raw, 1000)
+				fmt.Fprintf(&b, "### %s\n[%s: %s]\n\n", strings.ToUpper(t), t, tr)
+			case t == "reasoning":
+				continue
+			default:
+				role := getRole(item)
+				if role == "" {
+					role = t
+				}
+				fmt.Fprintf(&b, "### %s\n", strings.ToUpper(role))
+				switch c := item["content"].(type) {
+				case string:
+					tr, _ := truncateMiddle(c, 2500)
+					b.WriteString(tr)
+				case []any:
+					for _, blk := range c {
+						if bm, ok := blk.(map[string]any); ok {
+							if txt, ok := bm["text"].(string); ok {
+								tr, _ := truncateMiddle(txt, 2500)
+								b.WriteString(tr)
+								b.WriteByte('\n')
+							}
+						}
+					}
+				}
+				b.WriteString("\n\n")
+			}
+			if b.Len() > 64000 {
+				b.WriteString("... [transcript truncated for summary]\n")
+				return b.String()
+			}
+		}
+	}
+	return b.String()
+}
+
+func compactResponsesBody(
+	ctx context.Context,
+	rawBody []byte,
+	rule model.ContextCompactRule,
+	userID uint,
+	apiKeyID int,
+	requestModel string,
+	before int64,
+	dryRun bool,
+) ([]byte, ContextCompactResult) {
+	inp := gjson.GetBytes(rawBody, "input")
+	if !inp.IsArray() {
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "invalid_body"}
+	}
+	var allItems []map[string]any
+	if err := json.Unmarshal([]byte(inp.Raw), &allItems); err != nil || len(allItems) == 0 {
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "invalid_body"}
+	}
+
+	var leadingSys []map[string]any
+	convStart := 0
+	for convStart < len(allItems) {
+		t := getItemType(allItems[convStart])
+		r := getRole(allItems[convStart])
+		if (t == "" || t == "message") && (r == "system" || r == "developer") {
+			leadingSys = append(leadingSys, allItems[convStart])
+			convStart++
+			continue
+		}
+		break
+	}
+	convItems := allItems[convStart:]
+	units := groupResponsesTurns(convItems)
+	keepRecent := rule.KeepRecentTurns
+	if keepRecent < 1 {
+		keepRecent = 1
+	}
+	if len(units) <= keepRecent {
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "within_keep_recent_turns"}
+	}
+	splitIdx := len(units) - keepRecent
+	olderUnits := units[:splitIdx]
+	recentUnits := units[splitIdx:]
+
+	buildBody := func(older [][]map[string]any, recent [][]map[string]any) ([]byte, bool) {
+		merged := make([]map[string]any, 0, len(leadingSys)+len(convItems))
+		merged = append(merged, leadingSys...)
+		merged = append(merged, flattenUnits(older)...)
+		merged = append(merged, flattenUnits(recent)...)
+		next, err := sjson.SetBytes(rawBody, "input", merged)
+		if err != nil {
+			return rawBody, false
+		}
+		return next, true
+	}
+
+	// Step A: Prune older Responses units.
+	prunedOlder := olderUnits
+	pruneChanged := false
+	var prunedBody []byte
+	var prunedOK bool
+	var afterPrune int64 = before
+	if rule.Strategy == model.CompactStrategyPrune || rule.Strategy == model.CompactStrategyHybrid {
+		nextOlder := make([][]map[string]any, 0, len(olderUnits))
+		for _, u := range olderUnits {
+			pu, did := pruneResponsesUnit(u, rule.MaxToolResultChars)
+			nextOlder = append(nextOlder, pu...)
+			if did {
+				pruneChanged = true
+			}
+		}
+		prunedOlder = nextOlder
+		prunedBody, prunedOK = buildBody(prunedOlder, recentUnits)
+		if prunedOK && pruneChanged {
+			afterPrune = EstimateRequestInputTokens(prunedBody)
+			if rule.Strategy == model.CompactStrategyPrune || afterPrune <= int64(rule.TriggerTokens) {
+				if afterPrune < before {
+					return prunedBody, ContextCompactResult{
+						Compacted:    true,
+						RuleID:       rule.ID,
+						StrategyUsed: model.CompactStrategyPrune,
+						TokensBefore: before,
+						TokensAfter:  afterPrune,
+						TokensSaved:  before - afterPrune,
+					}
+				}
+				if rule.Strategy == model.CompactStrategyPrune {
+					return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
+				}
+			}
+		} else if rule.Strategy == model.CompactStrategyPrune {
+			return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
+		}
+	}
+
+	// Step B: Summarize older Responses units (skipped in dryRun).
+	transcript := buildResponsesTranscriptForSummary(prunedOlder)
+	summaryModel := strings.TrimSpace(rule.SummaryModel)
+	if summaryModel == "" {
+		summaryModel = requestModel
+	}
+	var summaryText string
+	cacheHit := false
+	if dryRun {
+		if rule.Strategy == model.CompactStrategyHybrid && pruneChanged && prunedOK && afterPrune < before {
+			return prunedBody, ContextCompactResult{
+				Compacted:      true,
+				RuleID:         rule.ID,
+				StrategyUsed:   model.CompactStrategyHybrid,
+				TokensBefore:   before,
+				TokensAfter:    afterPrune,
+				TokensSaved:    before - afterPrune,
+				WouldSummarize: true,
+			}
+		}
+		summaryText = dryRunPlaceholderSummary(rule.SummaryMaxTokens)
+	} else {
+		hashInput := fmt.Sprintf("responses|%d|%s|%s|%s", userID, summaryModel, rule.SummaryPrompt, transcript)
+		sum := sha256.Sum256([]byte(hashInput))
+		cacheKey := hex.EncodeToString(sum[:])
+
+		var ok bool
+		summaryText, ok = compactCacheGet(cacheKey)
+		if ok {
+			cacheHit = true
+		} else {
+			var err error
+			summaryText, err = compactSummaryCaller(
+				ctx,
+				apiKeyID,
+				summaryModel,
+				"Summarize the following earlier conversation turns:\n\n"+transcript,
+				rule.SummaryMaxTokens,
+				rule.SummaryPrompt,
+			)
+			if err != nil {
+				log.Warn("context compact summary failed",
+					"rule_id", rule.ID,
+					"user_id", userID,
+					"model", requestModel,
+					"summary_model", summaryModel,
+					"fallback_pruned", pruneChanged,
+					"err", err,
+				)
+				if pruneChanged && prunedOK && afterPrune < before {
+					return prunedBody, ContextCompactResult{
+						Compacted:    true,
+						RuleID:       rule.ID,
+						StrategyUsed: model.CompactStrategyPrune,
+						TokensBefore: before,
+						TokensAfter:  afterPrune,
+						TokensSaved:  before - afterPrune,
+					}
+				}
+				return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
+			}
+			compactCacheSet(cacheKey, summaryText)
+		}
+	}
+
+	summaryItem := map[string]any{
+		"type": "message",
+		"role": "developer",
+		"content": []map[string]any{
+			{"type": "input_text", "text": compactSummaryPrefixTag + "\n" + strings.TrimSpace(summaryText)},
+		},
+	}
+	nextBody, built := buildBody([][]map[string]any{{summaryItem}}, recentUnits)
+	if !built {
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
+	}
+	after := EstimateRequestInputTokens(nextBody)
+	if after >= before {
+		return rawBody, ContextCompactResult{RuleID: rule.ID, TokensBefore: before, TokensAfter: before, SkipReason: "no_reducible_content"}
+	}
+	used := model.CompactStrategySummarize
+	if rule.Strategy == model.CompactStrategyHybrid && pruneChanged {
+		used = model.CompactStrategyHybrid
+	}
+	return nextBody, ContextCompactResult{
+		Compacted:      true,
+		RuleID:         rule.ID,
+		StrategyUsed:   used,
+		TokensBefore:   before,
+		TokensAfter:    after,
+		TokensSaved:    before - after,
+		CacheHit:       cacheHit,
+		WouldSummarize: dryRun,
+	}
 }

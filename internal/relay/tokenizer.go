@@ -98,6 +98,9 @@ func EstimateRequestInputTokens(rawBody []byte) int64 {
 	if sys := gjson.GetBytes(rawBody, "system"); sys.Exists() {
 		total += estimateContentResult(sys) + 4
 	}
+	if inst := gjson.GetBytes(rawBody, "instructions"); inst.Exists() {
+		total += estimateContentResult(inst) + 4
+	}
 	if p := gjson.GetBytes(rawBody, "prompt"); p.Exists() {
 		total += estimateContentResult(p)
 	}
@@ -108,8 +111,37 @@ func EstimateRequestInputTokens(rawBody []byte) int64 {
 			inp.ForEach(func(_, item gjson.Result) bool {
 				if item.Type == gjson.String {
 					total += EstimateTextTokens(item.String()) + 2
-				} else if c := item.Get("content"); c.Exists() {
-					total += estimateContentResult(c) + 4
+					return true
+				}
+				var itemTokens int64
+				if c := item.Get("content"); c.Exists() {
+					itemTokens += estimateContentResult(c)
+				}
+				if out := item.Get("output"); out.Exists() {
+					itemTokens += estimateContentResult(out)
+				}
+				if args := item.Get("arguments"); args.Exists() {
+					if name := item.Get("name"); name.Type == gjson.String {
+						itemTokens += EstimateTextTokens(name.String())
+					}
+					if args.Type == gjson.String {
+						itemTokens += EstimateTextTokens(args.String())
+					} else {
+						itemTokens += EstimateTextTokens(args.Raw)
+					}
+				}
+				if sum := item.Get("summary"); sum.Exists() {
+					itemTokens += estimateContentResult(sum)
+				}
+				if nestedIn := item.Get("input"); nestedIn.Exists() {
+					if nestedIn.Type == gjson.String {
+						itemTokens += EstimateTextTokens(nestedIn.String())
+					} else {
+						itemTokens += EstimateTextTokens(nestedIn.Raw)
+					}
+				}
+				if itemTokens > 0 || item.IsObject() {
+					total += itemTokens + 4
 				}
 				return true
 			})

@@ -963,7 +963,39 @@
       "ruleMeta": ">= {tokens} · Keep {turns} turns",
       "ruleHits": "{count} compactions",
       "ruleSaved": "Saved {tokens} tokens",
-      "optOutHint": "Send header X-Switchyard-Compact: off to skip compression per request. Compacted responses include X-Switchyard-Compacted, X-Switchyard-Tokens-Before, and X-Switchyard-Tokens-After."
+      "optOutHint": "Send header X-Switchyard-Compact: off to skip compression per request. Compacted responses include X-Switchyard-Compacted, X-Switchyard-Tokens-Before, and X-Switchyard-Tokens-After.",
+      "testRule": "Test rule",
+      "preview": {
+        "title": "Test Rule: {pattern}",
+        "desc": "Run a dry-run simulation against a built-in multi-turn tool-call session. No summary model call is made and no balance is charged.",
+        "protocolLabel": "Protocol",
+        "protocol": {
+          "responses": "Responses API",
+          "openai": "OpenAI Chat",
+          "anthropic": "Anthropic"
+        },
+        "sampleLabel": "Sample Size",
+        "sample": {
+          "standard": "Standard (~45K)",
+          "large": "Large (~300K)"
+        },
+        "run": "Run Test",
+        "compacted": "Compacted",
+        "notCompacted": "Not Triggered",
+        "before": "Before",
+        "after": "After",
+        "saved": "Est. Saved",
+        "strategy": "Strategy",
+        "wouldSummarize": "Will Summarize",
+        "wouldSummarizeHint": "Hybrid pruning still exceeded the threshold; a live request will escalate to the summary model (skipped during dry-run).",
+        "reason": {
+          "compacted": "Threshold reached and older turns were compacted.",
+          "below_trigger_threshold": "Below threshold: sample is ~{before} tokens, under your rule threshold of {threshold} tokens. Try the Large sample or lower the threshold.",
+          "within_keep_recent_turns": "Too few turns: all turns fall inside your keep-recent-{turns}-turns guard.",
+          "no_reducible_content": "No older content could be reduced further.",
+          "invalid_body": "Invalid sample request payload."
+        }
+      }
     }
   },
   "group": {
