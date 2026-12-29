@@ -104,6 +104,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
         tpm: apiKey?.tpm ?? 0,
         concurrent: apiKey?.concurrent ?? 0,
         org_id: apiKey?.org_id ?? 0,
+        is_management: apiKey?.is_management ?? false,
     }));
     const [allowedIPsInput, setAllowedIPsInput] = useState(() => (apiKey?.allowed_ips ?? []).join(', '));
     const [modelMappingInput, setModelMappingInput] = useState(() =>
@@ -234,6 +235,17 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                             </select>
                         </label>
                     )}
+                    <label className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-xs">
+                        <div>
+                            <div className="font-medium text-foreground">{t('apiKey.form.managementKey')}</div>
+                            <div className="text-[11px] text-muted-foreground">{t('apiKey.form.managementKeyHint')}</div>
+                        </div>
+                        <Switch
+                            checked={Boolean(form.is_management)}
+                            onCheckedChange={(checked) => updateForm({ is_management: checked })}
+                            disabled={isPending}
+                        />
+                    </label>
                 </div>
             )}
 

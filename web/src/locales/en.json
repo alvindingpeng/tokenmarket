@@ -374,7 +374,9 @@
         "modelMapping": "Model mapping (one client=group per line)",
         "concurrent": "Concurrency",
         "organization": "Organization (optional)",
-        "personalAccount": "Personal account"
+        "personalAccount": "Personal account",
+        "managementKey": "Management Key (sk-admin-...)",
+        "managementKeyHint": "Strictly for /api/v1/manage/* programmatic sub-key, usage, and member management; blocked on inference."
       },
       "stats": {
         "breakerReset": "Breaker reset for {name}",
@@ -3375,7 +3377,8 @@
       "flow": "How it works",
       "market": "Model Market",
       "analytics": "Analytics",
-      "models": "Models & Pricing"
+      "models": "Models & Pricing",
+      "leaderboard": "Leaderboard"
     },
     "hero": {
       "badge": "Self-hosted LLM marshalling gateway",
@@ -3572,6 +3575,14 @@
       "perMillion": "/ 1M tokens",
       "showLess": "Show fewer models",
       "showMore": "Show {count} more models"
+    },
+    "leaderboardPage": {
+      "backHome": "Back Home",
+      "openConsole": "Open Console",
+      "badge": "Live Performance & Pricing",
+      "title": "Public AI Model Leaderboard",
+      "subtitle": "Compare live latency, 7-day uptime, provider routes, and transparent pricing without signing in, and copy setup snippets for Claude Code, Codex, and Cursor.",
+      "getKey": "Get an API Key"
     }
   },
   "wallet": {
@@ -3818,7 +3829,14 @@
       "account": "Account",
       "personal": "Personal account",
       "printInvoice": "View / Print PDF",
-      "exportCsv": "Export CSV"
+      "exportCsv": "Export CSV",
+      "profileTitle": "Invoice & Tax Profile",
+      "invoiceEntity": "Legal Entity / Title",
+      "taxId": "Tax ID / VAT",
+      "billingEmail": "Billing Email",
+      "invoiceAddress": "Billing Address",
+      "saveProfileBtn": "Save Profile",
+      "profileSaved": "Invoice profile saved"
     }
   },
   "redemption": {
@@ -4482,6 +4500,38 @@
       "ttft": "TTFT",
       "duration": "Duration",
       "tokens": "{in} in / {out} out tokens"
+    },
+    "arena": {
+      "addModel": "Add Model",
+      "blindMode": "Blind Test",
+      "reveal": "Reveal",
+      "hiddenModel": "Model {slot}",
+      "vote": "Pick Best"
+    },
+    "prompts": {
+      "openBtn": "Prompts",
+      "title": "Prompt Template Registry",
+      "listTitle": "Saved Templates",
+      "newBtn": "New Template",
+      "empty": "No templates yet. Create one on the right to invoke it via prompt_id in API calls.",
+      "applyBtn": "Apply",
+      "editBtn": "Edit",
+      "editTitle": "Edit Template (bumps version)",
+      "createTitle": "Create Template",
+      "slugLabel": "Slug (prompt_id)",
+      "nameLabel": "Display Name",
+      "modelLabel": "Default Model",
+      "systemLabel": "System Prompt (supports double-brace variable placeholders)",
+      "userTemplateLabel": "User Template (optional)",
+      "saveBtn": "Save Template",
+      "saved": "Template saved",
+      "saveFailed": "Save failed",
+      "missingFields": "Slug and name are required",
+      "copiedCurl": "Copied cURL snippet",
+      "applied": "Applied {slug}@v{version}"
+    },
+    "mcp": {
+      "title": "Attach Hosted MCP Tools (auto-runs tools/call in single chat mode)"
     }
   },
   "org": {

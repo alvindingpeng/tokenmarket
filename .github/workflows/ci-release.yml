@@ -16,7 +16,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go test ./internal/model ./internal/db ./internal/cluster ./internal/task ./internal/telemetry ./internal/op ./internal/relay ./internal/server/...
+      - run: go test ./internal/model ./internal/db ./internal/cluster ./internal/ratelimit ./internal/task ./internal/telemetry ./internal/op ./internal/relay ./internal/server/...
 
   frontend-test:
     runs-on: ubuntu-latest

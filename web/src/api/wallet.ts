@@ -100,3 +100,26 @@ export function monthlyInvoiceUrl(month: string, format: 'html' | 'csv', orgId =
     if (orgId > 0) params.set('org_id', String(orgId));
     return `./api/v1/billing/invoice?${params.toString()}`;
 }
+
+export interface BillingProfile {
+    org_id: number;
+    invoice_title: string;
+    invoice_tax_id: string;
+    invoice_address: string;
+    billing_email: string;
+}
+
+export function useBillingProfile(orgId = 0) {
+    return useQuery({
+        queryKey: ['billing', 'profile', orgId],
+        queryFn: () =>
+            apiRequest<BillingProfile>(`/api/v1/billing/profile${orgId > 0 ? `?org_id=${orgId}` : ''}`),
+    });
+}
+
+export function updateBillingProfile(payload: BillingProfile) {
+    return apiRequest<BillingProfile>('/api/v1/billing/profile', {
+        method: 'PUT',
+        body: payload,
+    });
+}

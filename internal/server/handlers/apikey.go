@@ -74,9 +74,15 @@ func createAPIKey(c *gin.Context) {
 	}
 	userID, _ := middleware.CurrentUser(c)
 	req.UserID = userID
-	if req.OrgID > 0 && !op.OrgCanManageAPIKeys(c.Request.Context(), userID, req.OrgID) {
-		resp.Error(c, http.StatusForbidden, "insufficient organization permissions to create API key")
-		return
+	if req.OrgID > 0 {
+		if req.IsManagement && !op.OrgCanAdmin(c.Request.Context(), userID, req.OrgID) {
+			resp.Error(c, http.StatusForbidden, "only organization owners or admins can create management keys")
+			return
+		}
+		if !op.OrgCanManageAPIKeys(c.Request.Context(), userID, req.OrgID) {
+			resp.Error(c, http.StatusForbidden, "insufficient organization permissions to create API key")
+			return
+		}
 	}
 	// 客户端不能指定秘密: SHA-256 查找依赖服务端生成的高熵随机凭据。
 	if strings.TrimSpace(req.APIKey) != "" {

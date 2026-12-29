@@ -27,6 +27,11 @@ func init() {
 			router.NewRoute("/purchase", http.MethodPost).
 				Use(middleware.RequireJSON()).
 				Handle(purchaseQuotaPack),
+		).
+		AddRoute(
+			router.NewRoute("/:id/auto-renew", http.MethodPost).
+				Use(middleware.RequireJSON()).
+				Handle(toggleQuotaPackAutoRenew),
 		)
 
 	router.NewGroupRouter("/api/v1/admin/quota-packs").
@@ -90,6 +95,28 @@ func purchaseQuotaPack(c *gin.Context) {
 		return
 	}
 	audit(c, "quota_pack.purchase", pack.PlanName, strconv.FormatUint(pack.ID, 10))
+	resp.Success(c, pack)
+}
+
+func toggleQuotaPackAutoRenew(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	var body struct {
+		AutoRenew bool `json:"auto_renew"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	userID, _ := middleware.CurrentUser(c)
+	pack, err := op.QuotaPackToggleAutoRenew(c.Request.Context(), userID, id, !body.AutoRenew)
+	if err != nil {
+		resp.Error(c, http.StatusNotFound, err.Error())
+		return
+	}
 	resp.Success(c, pack)
 }
 

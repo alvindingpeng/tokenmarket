@@ -32,7 +32,95 @@ func init() {
 		AddRoute(
 			router.NewRoute("/invoice", http.MethodGet).
 				Handle(getMonthlyInvoice),
+		).
+		AddRoute(
+			router.NewRoute("/profile", http.MethodGet).
+				Handle(getBillingProfile),
+		).
+		AddRoute(
+			router.NewRoute("/profile", http.MethodPut).
+				Use(middleware.RequireJSON()).
+				Handle(updateBillingProfile),
 		)
+}
+
+func getBillingProfile(c *gin.Context) {
+	callerID, role := middleware.CurrentUser(c)
+	if rawOrg := strings.TrimSpace(c.Query("org_id")); rawOrg != "" && rawOrg != "0" {
+		orgID, err := strconv.ParseUint(rawOrg, 10, 64)
+		if err != nil || orgID == 0 {
+			resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+			return
+		}
+		if role != model.RoleAdmin && !op.OrgCanViewBilling(c.Request.Context(), callerID, uint(orgID)) {
+			resp.Error(c, http.StatusForbidden, "insufficient organization billing permissions")
+			return
+		}
+		org, err := op.OrgGet(c.Request.Context(), uint(orgID))
+		if err != nil {
+			resp.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		resp.Success(c, gin.H{
+			"org_id":          org.ID,
+			"invoice_title":   org.InvoiceTitle,
+			"invoice_tax_id":  org.InvoiceTaxID,
+			"invoice_address": org.InvoiceAddress,
+			"billing_email":   org.BillingEmail,
+		})
+		return
+	}
+	u, err := op.UserGetByID(callerID)
+	if err != nil {
+		resp.Error(c, http.StatusNotFound, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{
+		"org_id":          0,
+		"invoice_title":   u.InvoiceTitle,
+		"invoice_tax_id":  u.InvoiceTaxID,
+		"invoice_address": u.InvoiceAddress,
+		"billing_email":   u.BillingEmail,
+	})
+}
+
+func updateBillingProfile(c *gin.Context) {
+	callerID, role := middleware.CurrentUser(c)
+	var req struct {
+		OrgID          uint   `json:"org_id"`
+		InvoiceTitle   string `json:"invoice_title"`
+		InvoiceTaxID   string `json:"invoice_tax_id"`
+		InvoiceAddress string `json:"invoice_address"`
+		BillingEmail   string `json:"billing_email"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	req.InvoiceTitle = strings.TrimSpace(req.InvoiceTitle)
+	req.InvoiceTaxID = strings.TrimSpace(req.InvoiceTaxID)
+	req.InvoiceAddress = strings.TrimSpace(req.InvoiceAddress)
+	req.BillingEmail = strings.TrimSpace(req.BillingEmail)
+	if req.BillingEmail != "" && !model.ValidEmail(req.BillingEmail) {
+		resp.Error(c, http.StatusBadRequest, "invalid billing_email")
+		return
+	}
+	if req.OrgID > 0 {
+		if role != model.RoleAdmin && !op.OrgCanAdmin(c.Request.Context(), callerID, req.OrgID) {
+			resp.Error(c, http.StatusForbidden, "only organization owners or admins can update billing profile")
+			return
+		}
+		if err := op.OrgUpdateBillingProfile(c.Request.Context(), req.OrgID, req.InvoiceTitle, req.InvoiceTaxID, req.InvoiceAddress, req.BillingEmail); err != nil {
+			resp.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else {
+		if err := op.UserUpdateBillingProfile(c.Request.Context(), callerID, req.InvoiceTitle, req.InvoiceTaxID, req.InvoiceAddress, req.BillingEmail); err != nil {
+			resp.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	resp.Success(c, req)
 }
 
 func getAutoRecharge(c *gin.Context) {
@@ -108,12 +196,15 @@ func getMonthlyInvoice(c *gin.Context) {
 		var buf bytes.Buffer
 		buf.Write([]byte{0xEF, 0xBB, 0xBF}) // UTF-8 BOM for Excel
 		w := csv.NewWriter(&buf)
-		_ = w.Write([]string{"Invoice ID", "Month", "Account", "Model", "Requests", "Input Tokens", "Output Tokens", "Cache Read Tokens", "Cost (" + stmt.Currency + ")"})
+		_ = w.Write([]string{"Invoice ID", "Month", "Account", "Invoice Title", "Tax ID", "Billing Email", "Model", "Requests", "Input Tokens", "Output Tokens", "Cache Read Tokens", "Cost (" + stmt.Currency + ")"})
 		for _, line := range stmt.Lines {
 			_ = w.Write([]string{
 				sanitizeCSVCell(stmt.InvoiceID),
 				sanitizeCSVCell(stmt.Month),
 				sanitizeCSVCell(stmt.AccountName),
+				sanitizeCSVCell(stmt.InvoiceTitle),
+				sanitizeCSVCell(stmt.InvoiceTaxID),
+				sanitizeCSVCell(stmt.BillingEmail),
 				sanitizeCSVCell(line.Model),
 				strconv.FormatInt(line.Requests, 10),
 				strconv.FormatInt(line.InputTokens, 10),
@@ -122,7 +213,7 @@ func getMonthlyInvoice(c *gin.Context) {
 				fmt.Sprintf("%.6f", line.Cost),
 			})
 		}
-		_ = w.Write([]string{"TOTAL", stmt.Month, stmt.AccountName, "", strconv.FormatInt(stmt.TotalReqs, 10), "", "", "", fmt.Sprintf("%.6f", stmt.TotalSpent)})
+		_ = w.Write([]string{"TOTAL", stmt.Month, stmt.AccountName, stmt.InvoiceTitle, stmt.InvoiceTaxID, stmt.BillingEmail, "", strconv.FormatInt(stmt.TotalReqs, 10), "", "", "", fmt.Sprintf("%.6f", stmt.TotalSpent)})
 		w.Flush()
 		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.csv"`, stmt.InvoiceID))
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
@@ -147,6 +238,19 @@ func renderInvoiceHTML(siteName string, stmt op.MonthlyStatement) string {
 	}
 	if len(stmt.Lines) == 0 {
 		rows.WriteString(`<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No usage records for this billing period.</td></tr>`)
+	}
+	var billToHTML string
+	if stmt.InvoiceTitle != "" || stmt.InvoiceTaxID != "" || stmt.InvoiceAddress != "" || stmt.BillingEmail != "" {
+		billToHTML = fmt.Sprintf(
+			`<div style="margin-bottom:20px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">
+  <div style="font-weight:600;margin-bottom:4px;">Bill To / 开票信息</div>
+  %s%s%s%s
+</div>`,
+			optionalInvoiceLine("Title / 抬头", stmt.InvoiceTitle),
+			optionalInvoiceLine("Tax ID / 税号", stmt.InvoiceTaxID),
+			optionalInvoiceLine("Address / 地址", stmt.InvoiceAddress),
+			optionalInvoiceLine("Billing Email / 邮箱", stmt.BillingEmail),
+		)
 	}
 	return fmt.Sprintf(`<!doctype html>
 <html lang="zh-CN">
@@ -194,6 +298,7 @@ func renderInvoiceHTML(siteName string, stmt op.MonthlyStatement) string {
       <div class="card"><div class="label">Current Balance</div><div class="val">%.4f %s</div></div>
       <div class="card"><div class="label">Credit Limit</div><div class="val">%.4f %s</div></div>
     </div>
+    %s
     <table>
       <thead>
         <tr><th>Model</th><th class="num">Requests</th><th class="num">Input Tokens</th><th class="num">Output Tokens</th><th class="num">Cost</th></tr>
@@ -225,9 +330,18 @@ func renderInvoiceHTML(siteName string, stmt op.MonthlyStatement) string {
 		stmt.TotalReqs,
 		stmt.Balance, html.EscapeString(stmt.Currency),
 		stmt.CreditLimit, html.EscapeString(stmt.Currency),
+		billToHTML,
 		rows.String(),
 		stmt.TotalReqs,
 		stmt.TotalSpent, html.EscapeString(stmt.Currency),
 		html.EscapeString(stmt.GeneratedAt),
 	)
+}
+
+func optionalInvoiceLine(label, val string) string {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return ""
+	}
+	return fmt.Sprintf(`<div class="muted">%s: <span style="color:#0f172a;">%s</span></div>`, html.EscapeString(label), html.EscapeString(val))
 }

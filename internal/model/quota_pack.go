@@ -41,6 +41,8 @@ type UserQuotaPack struct {
 	AllowedModels []string  `json:"allowed_models" gorm:"serializer:json"`
 	StartsAt      time.Time `json:"starts_at" gorm:"not null"`
 	ExpiresAt     time.Time `json:"expires_at" gorm:"index;not null"`
-	Status        string    `json:"status" gorm:"size:16;index;not null;default:'active'"`
-	CreatedAt     time.Time `json:"created_at"`
+	Status            string     `json:"status" gorm:"size:16;index;not null;default:'active'"`
+	AutoRenewCanceled bool       `json:"auto_renew_canceled,omitempty" gorm:"not null;default:false"`
+	RenewedAt         *time.Time `json:"renewed_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
 }

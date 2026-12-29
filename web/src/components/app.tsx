@@ -11,6 +11,7 @@ import {
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { navItemsFor, useAppStore } from '@/stores/app';
 import { useApplySiteTitle } from '@/lib/site-title';
+import { useLocaleTier } from '@/provider/locale';
 import { useTheme } from '@/provider/theme';
 import { pageImports } from '@/lib/page-preload';
 
@@ -20,6 +21,7 @@ const AtelierShell = lazy(() => import('@/components/templates/atelier/AtelierSh
 const CommandPalette = lazy(() => import('@/components/command-palette').then((module) => ({ default: module.CommandPalette })));
 const LoginForm = lazy(() => import('@/components/modules/login').then((module) => ({ default: module.LoginForm })));
 const LandingPage = lazy(() => import('@/components/modules/landing').then((module) => ({ default: module.LandingPage })));
+const PublicLeaderboardPage = lazy(() => import('@/components/modules/landing/PublicLeaderboardPage').then((module) => ({ default: module.PublicLeaderboardPage })));
 const APIKeyDashboard = lazy(() => import('@/components/modules/apikey-dashboard').then((module) => ({ default: module.APIKeyDashboard })));
 
 // 页面和顶栏操作共用 pageImports 中的懒加载模块。
@@ -63,13 +65,26 @@ function InitialLoadingGate({ children }: { children: ReactNode }) {
     return children;
 }
 
+function isLeaderboardPathname(pathname: string) {
+    return pathname === '/leaderboard' || pathname === '/leaderboard/';
+}
+
+function navigatePublicPath(path: string) {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 // GuestEntry 未登录访客入口: 默认落地页, 点 CTA 进登录表单。
 // 抽成独立组件是为了让视图状态随登录态自然重置: 退出登录时本分支重新挂载, 直接回到落地页,
 // 无需再用 effect 把状态写回 landing(那会多触发一轮渲染)。
 function GuestEntry() {
     const [view, setView] = useState<'landing' | 'login'>(() => {
-        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ref')?.trim()) {
-            return 'login';
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('ref')?.trim() || params.get('login') === '1') {
+                return 'login';
+            }
         }
         return 'landing';
     });
@@ -81,10 +96,17 @@ function GuestEntry() {
 // AppContainer 根据认证状态渲染登录页、API Key 页面或普通用户应用。
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading, role } = useAuth();
+    const { appReady, ensureAppLocale } = useLocaleTier();
     const queryClient = useQueryClient();
     const { theme } = useTheme();
     const reduceMotion = useReducedMotion();
     const usePageScale = !reduceMotion && theme !== 'white' && theme !== 'compact' && theme !== 'atelier';
+    const [pathname, setPathname] = useState(() => (typeof window !== 'undefined' ? window.location.pathname : '/'));
+    useEffect(() => {
+        const onPop = () => setPathname(window.location.pathname);
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, []);
     // 浏览器标题在登录页也要生效, 所以挂在最外层而不是 AppShell 里。
     useApplySiteTitle();
     const currentPage = useAppStore((state) => state.currentPage);
@@ -97,6 +119,10 @@ export function AppContainer() {
     }, [allowedPages, currentPage, setCurrentPage]);
     // visibleItem 延迟提交页面切换，等待 lazy 模块在 Suspense 中准备完成。
     const visibleItem = useDeferredValue(allowedPages.includes(currentPage) ? currentPage : 'home');
+
+    useEffect(() => {
+        if (isAuthenticated) ensureAppLocale();
+    }, [isAuthenticated, ensureAppLocale]);
 
     // 后台非阻塞预取首屏核心数据：认证通过后立刻渲染外壳与目标页面，不再全屏阻塞等待最慢的接口。
     useEffect(() => {
@@ -115,6 +141,22 @@ export function AppContainer() {
 
     if (authLoading) return null;
 
+    if (isLeaderboardPathname(pathname)) {
+        return (
+            <Suspense fallback={null}>
+                <InitialLoadingGate>
+                    <ErrorBoundary resetKey="leaderboard" full>
+                        <PublicLeaderboardPage
+                            isAuthenticated={isAuthenticated}
+                            onBackHome={() => navigatePublicPath('/')}
+                            onEnterApp={() => navigatePublicPath(isAuthenticated ? '/' : '/?login=1')}
+                        />
+                    </ErrorBoundary>
+                </InitialLoadingGate>
+            </Suspense>
+        );
+    }
+
     // 未登录访客: 默认展示落地页, 从 CTA 进入登录表单; 退出登录同样先回到落地页。
     if (!isAuthenticated) {
         return (
@@ -130,6 +172,7 @@ export function AppContainer() {
 
     // API Key 认证模式 - 显示 API Key Dashboard
     if (isAPIKeyAuth) {
+        if (!appReady) return null;
         return (
             <Suspense fallback={null}>
                 <InitialLoadingGate>
@@ -141,7 +184,8 @@ export function AppContainer() {
         );
     }
 
-    // 普通用户应用
+    // 普通用户应用: 等待控制台扩展语言包合并就绪，确保 use-intl 不会出现缺键报错。
+    if (!appReady) return null;
     const Shell = theme === 'atelier' ? AtelierShell : AppShell;
     return (
         <Suspense fallback={null}>

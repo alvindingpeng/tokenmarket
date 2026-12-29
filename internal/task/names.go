@@ -39,4 +39,5 @@ const (
 	TaskPluginHostWatchdog      = "plugin_host_watchdog"       // 插件宿主子进程健康巡检与异常自动拉起。
 	TaskDBOptimize              = "db_optimize"                // SQLite 低峰期 WAL 检查点与 PRAGMA optimize。
 	TaskSpendAnomaly            = "spend_anomaly"              // 每 5 分钟巡检 API Key 异常消费突增并告警/自动冻结。
+	TaskQuotaPackAutoRenew      = "quota_pack_auto_renew"      // 每 10 分钟执行到期额度包清理与自动续订。
 )

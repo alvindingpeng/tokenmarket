@@ -24,6 +24,7 @@ type APIKey struct {
 	ID                int      `json:"id" gorm:"primaryKey"`
 	UserID            uint     `json:"user_id" gorm:"index;not null;default:0"` // 归属用户; 计费与数据隔离的归属依据。
 	OrgID             uint     `json:"org_id,omitempty" gorm:"index;not null;default:0"` // 归属组织; 非 0 时计费走组织共享余额。
+	IsManagement      bool     `json:"is_management,omitempty" gorm:"not null;default:false"` // true 表示管理密钥(sk-admin-...), 仅限 /api/v1/manage/*。
 	Name              string   `json:"name" gorm:"not null"`
 	APIKey            string   `json:"api_key,omitempty" gorm:"-"`                                      // 明文: 创建时一次返回, 从不落库, 也永不回显。
 	KeyHash           string   `json:"-" gorm:"column:key_hash;size:64;index;not null;default:''"`      // 指纹, 认证查找用; 不进任何 JSON 响应。

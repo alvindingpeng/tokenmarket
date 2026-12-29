@@ -139,6 +139,13 @@ export function useAdminMCPServers() {
     });
 }
 
+export function usePublicMCPServers() {
+    return useQuery({
+        queryKey: ['mcp', 'public', 'servers'],
+        queryFn: () => apiRequest<MCPServer[]>('/api/v1/mcp/servers'),
+    });
+}
+
 export function useCreateMCPServer() {
     const qc = useQueryClient();
     return useMutation({

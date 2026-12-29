@@ -42,6 +42,8 @@ export interface APIKey {
     previous_key_expire_at?: number;
     // Phase 2: 组织归属
     org_id?: number;
+    // Phase 4: 管理密钥 (sk-admin-...)
+    is_management?: boolean;
 }
 
 /**

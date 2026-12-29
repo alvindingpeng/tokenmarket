@@ -36,6 +36,10 @@ type Organization struct {
 	TotalSpent      float64   `json:"total_spent" gorm:"type:decimal(18,6);not null;default:0"`
 	MonthlyBudget   float64   `json:"monthly_budget" gorm:"type:decimal(18,6);not null;default:0"`
 	SSOEmailDomains []string  `json:"sso_email_domains" gorm:"serializer:json"`
+	InvoiceTitle    string    `json:"invoice_title,omitempty" gorm:"size:200;not null;default:''"`
+	InvoiceTaxID    string    `json:"invoice_tax_id,omitempty" gorm:"size:100;not null;default:''"`
+	InvoiceAddress  string    `json:"invoice_address,omitempty" gorm:"size:300;not null;default:''"`
+	BillingEmail    string    `json:"billing_email,omitempty" gorm:"size:160;not null;default:''"`
 	Enabled         bool      `json:"enabled" gorm:"not null;default:true"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`

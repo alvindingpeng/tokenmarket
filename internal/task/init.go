@@ -620,6 +620,19 @@ func Init() {
 			return op.SpendAnomalyCheckRun(ctx)
 		},
 	})
+
+	// 额度包自动续订与过期清理：每 10 分钟扫一次，启动即跑以补齐停机期间到期的套餐。
+	Define(Spec{
+		Name:       TaskQuotaPackAutoRenew,
+		Interval:   fixedInterval(10 * time.Minute),
+		RunOnStart: true,
+		Fn: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			_, err := op.QuotaPackProcessAutoRenew(ctx)
+			return err
+		},
+	})
 }
 
 // fixedInterval 固定周期。

@@ -374,7 +374,9 @@
         "modelMapping": "模型名映射（每行 客户端名=内部分组名）",
         "concurrent": "并发上限",
         "organization": "归属组织（可选）",
-        "personalAccount": "个人账户"
+        "personalAccount": "个人账户",
+        "managementKey": "管理密钥 (sk-admin-...)",
+        "managementKeyHint": "仅用于 /api/v1/manage/* 程序化创建子 Key、查账单与管成员，不可用于模型推理"
       },
       "stats": {
         "breakerReset": "已解除 {name} 的熔断",
@@ -3375,7 +3377,8 @@
       "flow": "编组流程",
       "market": "模型市场",
       "analytics": "调用统计",
-      "models": "模型价格"
+      "models": "模型价格",
+      "leaderboard": "模型榜单"
     },
     "hero": {
       "badge": "自托管 LLM 编组网关",
@@ -3572,6 +3575,14 @@
       "perMillion": "/ 1M tokens",
       "showLess": "收起部分模型",
       "showMore": "展开其余 {count} 个模型"
+    },
+    "leaderboardPage": {
+      "backHome": "返回首页",
+      "openConsole": "进入控制台",
+      "badge": "实时性能与价格对比",
+      "title": "AI 模型公开榜单",
+      "subtitle": "免登录浏览全站可用模型的实时延迟、7 天可用率、供应商线路与透明报价，并一键复制 Claude Code、Codex 与 Cursor 接入配置。",
+      "getKey": "注册获取 API Key"
     }
   },
   "wallet": {
@@ -3818,7 +3829,14 @@
       "account": "账单账户",
       "personal": "个人账户",
       "printInvoice": "查看 / 打印 PDF",
-      "exportCsv": "导出 CSV"
+      "exportCsv": "导出 CSV",
+      "profileTitle": "开票抬头与税务资料",
+      "invoiceEntity": "发票抬头 / 公司名称",
+      "taxId": "税号 / Tax ID",
+      "billingEmail": "账单接收邮箱",
+      "invoiceAddress": "注册地址",
+      "saveProfileBtn": "保存开票资料",
+      "profileSaved": "开票资料已保存"
     }
   },
   "redemption": {
@@ -4482,6 +4500,38 @@
       "ttft": "TTFT",
       "duration": "耗时",
       "tokens": "输入 {in} / 输出 {out} tokens"
+    },
+    "arena": {
+      "addModel": "添加模型",
+      "blindMode": "盲测模式",
+      "reveal": "揭晓答案",
+      "hiddenModel": "匿名模型 {slot}",
+      "vote": "选为最佳"
+    },
+    "prompts": {
+      "openBtn": "Prompt 模板",
+      "title": "服务端 Prompt 模板库",
+      "listTitle": "已保存模板",
+      "newBtn": "新建模板",
+      "empty": "暂无模板，在右侧创建后即可在 API 请求中通过 prompt_id 直接调用。",
+      "applyBtn": "应用到试验场",
+      "editBtn": "编辑",
+      "editTitle": "编辑模板（保存将自动升版）",
+      "createTitle": "创建新模板",
+      "slugLabel": "调用标识 (slug)",
+      "nameLabel": "模板名称",
+      "modelLabel": "默认模型",
+      "systemLabel": "System Prompt（支持双花括号变量占位符）",
+      "userTemplateLabel": "默认用户消息模板（可选）",
+      "saveBtn": "保存模板",
+      "saved": "模板已保存",
+      "saveFailed": "保存失败",
+      "missingFields": "请填写调用标识和模板名称",
+      "copiedCurl": "已复制 cURL 示例",
+      "applied": "已应用模板 {slug}@v{version}"
+    },
+    "mcp": {
+      "title": "挂载托管 MCP 工具（仅单聊模式自动执行 tools/call）"
     }
   },
   "org": {

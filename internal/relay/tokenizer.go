@@ -67,6 +67,17 @@ func estimateContentResult(val gjson.Result) int64 {
 			}
 			if txt := part.Get("text"); txt.Type == gjson.String {
 				total += EstimateTextTokens(txt.String())
+			} else if t == "tool_use" {
+				if n := part.Get("name"); n.Type == gjson.String {
+					total += EstimateTextTokens(n.String())
+				}
+				if inp := part.Get("input"); inp.Exists() {
+					total += EstimateTextTokens(inp.Raw)
+				}
+			} else if t == "tool_result" {
+				if c := part.Get("content"); c.Exists() {
+					total += estimateContentResult(c)
+				}
 			} else if part.Type == gjson.String {
 				total += EstimateTextTokens(part.String())
 			}
@@ -118,6 +129,41 @@ func EstimateRequestInputTokens(rawBody []byte) int64 {
 	if tools := gjson.GetBytes(rawBody, "tools"); tools.IsArray() && len(tools.Array()) > 0 {
 		total += EstimateTextTokens(tools.Raw)
 	}
+	if sysInst := gjson.GetBytes(rawBody, "systemInstruction"); sysInst.Exists() {
+		total += estimateGeminiParts(sysInst.Get("parts")) + 4
+	} else if sysInst := gjson.GetBytes(rawBody, "system_instruction"); sysInst.Exists() {
+		total += estimateGeminiParts(sysInst.Get("parts")) + 4
+	}
+	if contents := gjson.GetBytes(rawBody, "contents"); contents.IsArray() {
+		contents.ForEach(func(_, item gjson.Result) bool {
+			total += 4
+			total += estimateGeminiParts(item.Get("parts"))
+			return true
+		})
+	}
+	return total
+}
+
+func estimateGeminiParts(parts gjson.Result) int64 {
+	if !parts.IsArray() {
+		return 0
+	}
+	var total int64
+	parts.ForEach(func(_, part gjson.Result) bool {
+		if txt := part.Get("text"); txt.Type == gjson.String {
+			total += EstimateTextTokens(txt.String())
+		}
+		if part.Get("inlineData").Exists() || part.Get("inline_data").Exists() {
+			total += 85
+		}
+		if fc := part.Get("functionCall"); fc.Exists() {
+			total += EstimateTextTokens(fc.Raw)
+		}
+		if fr := part.Get("functionResponse"); fr.Exists() {
+			total += EstimateTextTokens(fr.Raw)
+		}
+		return true
+	})
 	return total
 }
 

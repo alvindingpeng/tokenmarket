@@ -40,12 +40,14 @@ type Decision struct {
 
 // Reservation 保存预留时的范围与分钟窗口; 结算严格作用于原窗口且只能执行一次。
 type Reservation struct {
-	limiter   *Limiter
-	window    int64
-	scopes    []Scope
-	estTokens int64
-	buckets   []*bucket
-	settled   bool
+	limiter     *Limiter
+	window      int64
+	scopes      []Scope
+	estTokens   int64
+	buckets     []*bucket
+	settled     bool
+	remoteEval  EvalClient
+	remoteOwned bool
 }
 
 type bucket struct {
@@ -67,6 +69,8 @@ type Limiter struct {
 	sweeper     bool
 	now         func() time.Time
 	resolve     func(Scope) []Scope
+	evalClient  EvalClient
+	remoteCache *redisScopeCache
 }
 
 // New 创建限流器; policy 为策略解析函数(越具体越优先的语义由实现方保证)。
@@ -169,6 +173,13 @@ func (l *Limiter) reserveInternal(scopes []Scope, estInput, estOutput int64, ski
 	})
 	estInput, estOutput = max(0, estInput), max(0, estOutput)
 	estimated := tokenSum(estInput, estOutput)
+	if client := l.getEvalClient(); client != nil {
+		now := l.now()
+		window := now.Unix() / windowSeconds
+		if dec, ok := l.reserveRedis(client, scopes, window, estimated, skipForced); ok {
+			return dec
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweepLocked()
@@ -242,6 +253,12 @@ func (r *Reservation) Settle(actualInput, actualOutput int64, release bool) {
 		return
 	}
 	r.settled = true
+	if r.remoteOwned {
+		l.mu.Unlock()
+		r.settleRedis(actualInput, actualOutput, release)
+		l.mu.Lock()
+		return
+	}
 	for i, scope := range r.scopes {
 		key := l.activeKey(scope)
 		if l.active[key] > 1 {
@@ -288,6 +305,9 @@ func (l *Limiter) ForcedBlocked(scope Scope) bool {
 }
 
 func (l *Limiter) forcedBlocked(scope Scope) bool {
+	if st, ok := l.inspectScopeRedis(scope); ok {
+		return st.forcedBlocked
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -304,6 +324,9 @@ func (l *Limiter) forcedBlocked(scope Scope) bool {
 }
 
 func (l *Limiter) blocked(scope Scope) bool {
+	if st, ok := l.inspectScopeRedis(scope); ok {
+		return st.blocked
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -347,6 +370,8 @@ func (l *Limiter) MarkBlocked(scopes []Scope, estInput, estOutput int64) {
 		b.forced = true // 上游 429: 本窗口内跳过该范围, 与策略配置无关。
 		// Forced blocking is independent of counters; do not manufacture token usage.
 	}
+	until := l.now().Add(windowEnd(window, l.now()))
+	go l.syncForcedRedis(scopes, until.UnixMilli(), windowSeconds)
 }
 
 // MarkBlockedFor blocks scopes until now+d based on an explicit upstream Retry-After / reset header.
@@ -366,6 +391,8 @@ func (l *Limiter) MarkBlockedFor(scopes []Scope, d time.Duration) {
 			l.forcedUntil[ak] = until
 		}
 	}
+	ttlSec := int64(d.Seconds()) + 5
+	go l.syncForcedRedis(scopes, until.UnixMilli(), ttlSec)
 }
 
 // ClearBlocked 撤销某范围在本窗口的上游 429 触顶标记。
@@ -385,6 +412,7 @@ func (l *Limiter) ClearBlocked(scopes []Scope) {
 			b.forced = false
 		}
 	}
+	go l.syncForcedRedis(scopes, 0, 1)
 }
 
 // ConcurrentUsage 返回该范围目前持有的活跃租约数。
@@ -394,6 +422,9 @@ func (l *Limiter) ConcurrentUsage(scope Scope) int64 {
 
 // ConcurrentUsageExact inspects one canonical counter without policy expansion.
 func (l *Limiter) ConcurrentUsageExact(scope Scope) int64 {
+	if st, ok := l.inspectScopeRedis(scope); ok {
+		return st.active
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.active[l.activeKey(scope)]
@@ -406,10 +437,13 @@ func (l *Limiter) Usage(scope Scope) (requests, tokens int64, resetAt time.Time)
 
 // UsageExact inspects one canonical shared/model-specific counter.
 func (l *Limiter) UsageExact(scope Scope) (requests, tokens int64, resetAt time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	now := l.now()
 	window := now.Unix() / windowSeconds
+	if st, ok := l.inspectScopeRedis(scope); ok {
+		return st.requests, st.tokens, time.Unix((window+1)*windowSeconds, 0)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if b := l.buckets[l.key(scope, window)]; b != nil {
 		requests, tokens = b.requests, b.tokens
 	}

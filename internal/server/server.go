@@ -80,6 +80,7 @@ func Start() error {
 	// 套上限等于把恢复数据的通道堵死)。豁免项都有管理员鉴权, 风险面不同。
 	r.Use(middleware.BodyLimit(conf.MaxBodyBytes(),
 		middleware.BodyLimitRule{Prefix: "/v1", MaxBytes: conf.RelayMaxBodyBytes()},
+		middleware.BodyLimitRule{Prefix: "/v1beta", MaxBytes: conf.RelayMaxBodyBytes()},
 		middleware.BodyLimitRule{Prefix: "/api/v1/setting/import", MaxBytes: 0},
 	))
 	r.Use(middleware.StaticEmbed("/", static.StaticFS))
@@ -98,6 +99,9 @@ func Start() error {
 	batchWorkerStop = workerCancel
 	relay.StartBatchWorker(workerCtx)
 	telemetry.Start(workerCtx)
+	if rc := cluster.Redis(); rc != nil && rc.Enabled() {
+		relay.Limiter().SetEvalClient(rc)
+	}
 	// 协程持有 srv 本身而不是去读包级变量: 包级变量会在停服时就地清空。
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

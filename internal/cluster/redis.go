@@ -242,3 +242,19 @@ func (c *RedisClient) IncrBy(ctx context.Context, key string, delta int64) (int6
 	n, _ := val.(int64)
 	return n, nil
 }
+
+// Enabled reports whether this client is configured with a Redis address.
+func (c *RedisClient) Enabled() bool {
+	return c != nil && c.addr != ""
+}
+
+// Eval executes a Lua script on Redis using prefixed keys.
+func (c *RedisClient) Eval(ctx context.Context, script string, keys []string, args ...string) (any, error) {
+	cmd := make([]string, 0, 3+len(keys)+len(args))
+	cmd = append(cmd, "EVAL", script, strconv.Itoa(len(keys)))
+	for _, k := range keys {
+		cmd = append(cmd, c.Key(k))
+	}
+	cmd = append(cmd, args...)
+	return c.do(ctx, cmd...)
+}

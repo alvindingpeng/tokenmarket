@@ -28,16 +28,23 @@ func init() {
 		AddRoute(
 			router.NewRoute("/chat", http.MethodPost).
 				Handle(playgroundChat),
+		).
+		AddRoute(
+			router.NewRoute("/mcp-call", http.MethodPost).
+				Handle(playgroundMCPCall),
 		)
 }
 
 type playgroundChatRequest struct {
-	APIKeyID    int             `json:"api_key_id"`
-	Model       string          `json:"model"`
-	Messages    json.RawMessage `json:"messages"`
-	Temperature *float64        `json:"temperature,omitempty"`
-	MaxTokens   *int            `json:"max_tokens,omitempty"`
-	TopP        *float64        `json:"top_p,omitempty"`
+	APIKeyID        int               `json:"api_key_id"`
+	Model           string            `json:"model"`
+	Messages        json.RawMessage   `json:"messages"`
+	Tools           json.RawMessage   `json:"tools,omitempty"`
+	PromptID        string            `json:"prompt_id,omitempty"`
+	PromptVariables map[string]string `json:"prompt_variables,omitempty"`
+	Temperature     *float64          `json:"temperature,omitempty"`
+	MaxTokens       *int              `json:"max_tokens,omitempty"`
+	TopP            *float64          `json:"top_p,omitempty"`
 }
 
 // playgroundChat proxies authenticated web playground prompts through the local relay
@@ -49,8 +56,8 @@ func playgroundChat(c *gin.Context) {
 		return
 	}
 	req.Model = strings.TrimSpace(req.Model)
-	if req.APIKeyID <= 0 || req.Model == "" || len(bytes.TrimSpace(req.Messages)) == 0 {
-		resp.Error(c, http.StatusBadRequest, "api_key_id, model, and messages are required")
+	if req.APIKeyID <= 0 || (req.Model == "" && strings.TrimSpace(req.PromptID) == "") || len(bytes.TrimSpace(req.Messages)) == 0 {
+		resp.Error(c, http.StatusBadRequest, "api_key_id, model (or prompt_id), and messages are required")
 		return
 	}
 
@@ -92,6 +99,15 @@ func playgroundChat(c *gin.Context) {
 	if req.TopP != nil {
 		forwardPayload["top_p"] = *req.TopP
 	}
+	if len(bytes.TrimSpace(req.Tools)) > 0 {
+		forwardPayload["tools"] = req.Tools
+	}
+	if strings.TrimSpace(req.PromptID) != "" {
+		forwardPayload["prompt_id"] = strings.TrimSpace(req.PromptID)
+		if len(req.PromptVariables) > 0 {
+			forwardPayload["prompt_variables"] = req.PromptVariables
+		}
+	}
 	encodedBody, err := json.Marshal(forwardPayload)
 	if err != nil {
 		resp.Error(c, http.StatusBadRequest, "failed to encode request body")
@@ -126,6 +142,20 @@ func playgroundChat(c *gin.Context) {
 		return
 	}
 
+	for _, hdr := range []string{
+		"X-Request-Id",
+		"X-Switchyard-Channel",
+		"X-Switchyard-Model",
+		"X-Switchyard-Cost",
+		"X-Switchyard-Cache-Saved",
+		"X-Switchyard-Price-Input",
+		"X-Switchyard-Price-Output",
+		"X-Switchyard-Prompt",
+	} {
+		if v := upstreamResp.Header.Get(hdr); v != "" {
+			c.Header(hdr, v)
+		}
+	}
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
@@ -152,4 +182,79 @@ func playgroundChat(c *gin.Context) {
 			return
 		}
 	}
+}
+
+func playgroundMCPCall(c *gin.Context) {
+	var req struct {
+		APIKeyID   int             `json:"api_key_id"`
+		ServerSlug string          `json:"server_slug"`
+		ToolName   string          `json:"tool_name"`
+		Arguments  json.RawMessage `json:"arguments"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	req.ServerSlug = strings.TrimSpace(req.ServerSlug)
+	req.ToolName = strings.TrimSpace(req.ToolName)
+	if req.APIKeyID <= 0 || req.ServerSlug == "" || req.ToolName == "" {
+		resp.Error(c, http.StatusBadRequest, "api_key_id, server_slug, and tool_name are required")
+		return
+	}
+	userID, _ := middleware.CurrentUser(c)
+	apiKey, err := op.APIKeyGet(req.APIKeyID, c.Request.Context())
+	if err != nil || apiKey.UserID != userID {
+		resp.Error(c, http.StatusForbidden, "api key not accessible")
+		return
+	}
+	replayToken, err := op.APIKeyIssueReplayToken(apiKey.ID, playgroundCredentialTTL)
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, "failed to issue playground credential")
+		return
+	}
+	argsRaw := req.Arguments
+	if len(bytes.TrimSpace(argsRaw)) == 0 {
+		argsRaw = json.RawMessage(`{}`)
+	}
+	rpcPayload, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      req.ToolName,
+			"arguments": argsRaw,
+		},
+	})
+	target := fmt.Sprintf("http://127.0.0.1:%d/mcp/%s", conf.AppConfig.Server.Port, req.ServerSlug)
+	httpReq, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, target, bytes.NewReader(rpcPayload))
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+replayToken)
+	httpReq.Header.Set("Content-Type", "application/json")
+	started := time.Now()
+	client := &http.Client{Timeout: 60 * time.Second}
+	mcpResp, err := client.Do(httpReq)
+	if err != nil {
+		resp.Error(c, http.StatusBadGateway, "MCP call failed: "+err.Error())
+		return
+	}
+	defer mcpResp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(mcpResp.Body, 4<<20))
+	if mcpResp.StatusCode >= 400 {
+		resp.Error(c, mcpResp.StatusCode, string(body))
+		return
+	}
+	var decoded any
+	if json.Unmarshal(body, &decoded) != nil {
+		decoded = string(body)
+	}
+	resp.Success(c, gin.H{
+		"server":      req.ServerSlug,
+		"tool_name":   req.ToolName,
+		"duration_ms": time.Since(started).Milliseconds(),
+		"cost":        mcpResp.Header.Get("X-Switchyard-MCP-Cost"),
+		"result":      decoded,
+	})
 }

@@ -374,7 +374,9 @@
         "modelMapping": "模型名對應（每行 用戶端名=內部分組名）",
         "concurrent": "併發上限",
         "organization": "歸屬組織（可選）",
-        "personalAccount": "個人帳戶"
+        "personalAccount": "個人帳戶",
+        "managementKey": "管理金鑰 (sk-admin-...)",
+        "managementKeyHint": "僅用於 /api/v1/manage/* 程式化建立子 Key、查帳單與管成員，不可用於模型推理"
       },
       "stats": {
         "breakerReset": "已解除 {name} 的熔斷",
@@ -3375,7 +3377,8 @@
       "flow": "編組流程",
       "market": "模型市場",
       "analytics": "調用統計",
-      "models": "模型價格"
+      "models": "模型價格",
+      "leaderboard": "模型榜單"
     },
     "hero": {
       "badge": "自託管 LLM 編組閘道",
@@ -3572,6 +3575,14 @@
       "perMillion": "/ 1M tokens",
       "showLess": "收合部分模型",
       "showMore": "展開其餘 {count} 個模型"
+    },
+    "leaderboardPage": {
+      "backHome": "返回首頁",
+      "openConsole": "進入控制台",
+      "badge": "即時效能與價格對比",
+      "title": "AI 模型公開榜單",
+      "subtitle": "免登入瀏覽全站可用模型的即時延遲、7 天可用率、供應商線路與透明報價，並一鍵複製 Claude Code、Codex 與 Cursor 接入配置。",
+      "getKey": "註冊取得 API Key"
     }
   },
   "wallet": {
@@ -3818,7 +3829,14 @@
       "account": "帳單帳戶",
       "personal": "個人帳戶",
       "printInvoice": "檢視 / 列印 PDF",
-      "exportCsv": "匯出 CSV"
+      "exportCsv": "匯出 CSV",
+      "profileTitle": "開票抬頭與稅務資料",
+      "invoiceEntity": "發票抬頭 / 公司名稱",
+      "taxId": "稅號 / Tax ID",
+      "billingEmail": "帳單接收信箱",
+      "invoiceAddress": "註冊地址",
+      "saveProfileBtn": "儲存開票資料",
+      "profileSaved": "開票資料已儲存"
     }
   },
   "redemption": {
@@ -4482,6 +4500,38 @@
       "ttft": "TTFT",
       "duration": "耗時",
       "tokens": "輸入 {in} / 輸出 {out} tokens"
+    },
+    "arena": {
+      "addModel": "新增模型",
+      "blindMode": "盲測模式",
+      "reveal": "揭曉答案",
+      "hiddenModel": "匿名模型 {slot}",
+      "vote": "選為最佳"
+    },
+    "prompts": {
+      "openBtn": "Prompt 範本",
+      "title": "服務端 Prompt 範本庫",
+      "listTitle": "已儲存範本",
+      "newBtn": "新建範本",
+      "empty": "暫無範本，在右側建立後即可在 API 請求中透過 prompt_id 直接呼叫。",
+      "applyBtn": "套用到試驗場",
+      "editBtn": "編輯",
+      "editTitle": "編輯範本（儲存將自動升版）",
+      "createTitle": "建立新範本",
+      "slugLabel": "呼叫標識 (slug)",
+      "nameLabel": "範本名稱",
+      "modelLabel": "預設模型",
+      "systemLabel": "System Prompt（支援雙花括號變數佔位符）",
+      "userTemplateLabel": "預設使用者訊息範本（可選）",
+      "saveBtn": "儲存範本",
+      "saved": "範本已儲存",
+      "saveFailed": "儲存失敗",
+      "missingFields": "請填寫呼叫標識和範本名稱",
+      "copiedCurl": "已複製 cURL 範例",
+      "applied": "已套用範本 {slug}@v{version}"
+    },
+    "mcp": {
+      "title": "掛載託管 MCP 工具（僅單聊模式自動執行 tools/call）"
     }
   },
   "org": {

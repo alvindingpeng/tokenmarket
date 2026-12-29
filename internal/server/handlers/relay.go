@@ -25,6 +25,10 @@ func init() {
 				Handle(relay.Forward(llm.APIFormatAnthropicMessage)),
 		).
 		AddRoute(
+			router.NewRoute("/messages/count_tokens", http.MethodPost).
+				Handle(relay.CountMessagesTokens()),
+		).
+		AddRoute(
 			router.NewRoute("/images/generations", http.MethodPost).
 				Handle(relay.Forward(llm.APIFormatOpenAIImageGeneration)),
 		).
@@ -101,5 +105,16 @@ func init() {
 		AddRoute(
 			router.NewRoute("/batches/:id/cancel", http.MethodPost).
 				Handle(relay.CancelRelayBatch()),
+		)
+
+	router.NewGroupRouter("/v1beta").
+		Use(middleware.APIKeyAuth()).
+		AddRoute(
+			router.NewRoute("/models", http.MethodGet).
+				Handle(relay.GeminiListModels()),
+		).
+		AddRoute(
+			router.NewRoute("/models/*action", http.MethodPost).
+				Handle(relay.GeminiModelsAction()),
 		)
 }

@@ -121,6 +121,14 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 大图会落临时文件, 取完元数据即释放。
 			form.RemoveAll()
 		} else {
+			if !isMediaProtocol(requestProtocol) && bytes.Contains(raw.Body, []byte(`"prompt_id"`)) {
+				resolved, pErr := ApplyPromptTemplate(c, raw.Body, requestProtocol)
+				if pErr != nil {
+					rejectRequest(c, inbound, pErr)
+					return
+				}
+				raw.Body = resolved
+			}
 			if err := json.Unmarshal(raw.Body, &metadata); err != nil {
 				rejectRequest(c, inbound, err)
 				return
@@ -345,10 +353,14 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					if ct == "" {
 						ct = "application/json"
 					}
+					billedCost := hit.UserCost * request.cachePriceRatio
+					savedCost := max(0.0, hit.UserCost-billedCost)
 					c.Header("X-Cache", "HIT")
 					c.Header("X-Request-Id", strconv.FormatUint(request.ID, 10))
 					c.Header("X-Switchyard-Channel", "cache")
 					c.Header("X-Switchyard-Model", hit.TargetModel)
+					c.Header("X-Switchyard-Cost", fmt.Sprintf("%.6f", billedCost))
+					c.Header("X-Switchyard-Cache-Saved", fmt.Sprintf("%.6f", savedCost))
 					c.Data(http.StatusOK, ct, hit.Body)
 					return
 				}
@@ -1499,13 +1511,19 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			for key, values := range result.header {
 				c.Writer.Header()[key] = values
 			}
-			// 统一返回可观测响应头，方便客户端追踪请求 ID 与实际命中的渠道/模型。
+			// 统一返回可观测响应头，方便客户端追踪请求 ID、实际命中的渠道/模型与实时单价/费用。
+			markup := op.ChannelMarkupFor(channel.ID)
+			userPrice := channelModel.SupplyPrice.Scale(markup)
 			c.Header("X-Request-Id", strconv.FormatUint(request.ID, 10))
 			c.Header("X-Switchyard-Channel", channel.Name)
 			c.Header("X-Switchyard-Model", channelModel.Name)
+			c.Header("X-Switchyard-Price-Input", fmt.Sprintf("%.6f", userPrice.Input))
+			c.Header("X-Switchyard-Price-Output", fmt.Sprintf("%.6f", userPrice.Output))
 
 			// 非流式响应已经完整取得, 提交后一次写给客户端。
 			if !metadata.Streaming {
+				inTok, outTok, crTok, cwTok := usageBuckets(result.usage)
+				c.Header("X-Switchyard-Cost", fmt.Sprintf("%.6f", userPrice.Cost(inTok, outTok, crTok, cwTok)))
 				cancelRound()
 				if c.Writer.Header().Get("Content-Type") == "" {
 					c.Header("Content-Type", "application/json")

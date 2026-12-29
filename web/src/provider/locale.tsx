@@ -1,63 +1,106 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { IntlProvider, type AbstractIntlMessages } from 'use-intl';
 import { useSettingStore, type Locale } from '@/stores/setting';
-import simplifiedChineseURL from '@/locales/zh_hans.json?url';
-import traditionalChineseURL from '@/locales/zh_hant.json?url';
-import englishURL from '@/locales/en.json?url';
+import { localeTierURLs } from 'virtual:locale-tiers';
 
 const locales = {
-    zh_hans: { tag: 'zh-Hans', url: simplifiedChineseURL, unavailable: '语言加载失败。', reload: '重新加载' },
-    zh_hant: { tag: 'zh-Hant', url: traditionalChineseURL, unavailable: '語言載入失敗。', reload: '重新載入' },
-    en: { tag: 'en', url: englishURL, unavailable: 'Could not load the language.', reload: 'Reload' },
-} satisfies Record<Locale, { tag: string; url: string; unavailable: string; reload: string }>;
+    zh_hans: { tag: 'zh-Hans', urls: localeTierURLs.zh_hans, unavailable: '语言加载失败。', reload: '重新加载' },
+    zh_hant: { tag: 'zh-Hant', urls: localeTierURLs.zh_hant, unavailable: '語言載入失敗。', reload: '重新載入' },
+    en: { tag: 'en', urls: localeTierURLs.en, unavailable: 'Could not load the language.', reload: 'Reload' },
+} satisfies Record<Locale, { tag: string; urls: { core: string; app: string }; unavailable: string; reload: string }>;
 
-const catalogs = new Map<Locale, Promise<AbstractIntlMessages>>();
+const coreCatalogs = new Map<Locale, Promise<AbstractIntlMessages>>();
+const appCatalogs = new Map<Locale, Promise<AbstractIntlMessages>>();
 
-function loadMessages(locale: Locale) {
-    let request = catalogs.get(locale);
+function fetchJSON(cache: Map<Locale, Promise<AbstractIntlMessages>>, locale: Locale, url: string) {
+    let request = cache.get(locale);
     if (!request) {
-        request = fetch(locales[locale].url).then(async (response) => {
+        request = fetch(url).then(async (response) => {
             if (!response.ok) throw new Error(`Locale request failed: ${response.status}`);
-            return await response.json() as AbstractIntlMessages;
+            return (await response.json()) as AbstractIntlMessages;
         }).catch((error: unknown) => {
-            catalogs.delete(locale);
+            cache.delete(locale);
             throw error;
         });
-        catalogs.set(locale, request);
+        cache.set(locale, request);
     }
     return request;
 }
 
-// preloadPreferredLocale 在 React 挂载前立即并行触发首选语言包下载，消除首屏串行等待。
+function loadCoreMessages(locale: Locale) {
+    return fetchJSON(coreCatalogs, locale, locales[locale].urls.core);
+}
+
+function loadAppMessages(locale: Locale) {
+    return fetchJSON(appCatalogs, locale, locales[locale].urls.app);
+}
+
+const LocaleTierContext = createContext<{ appReady: boolean; ensureAppLocale: () => void }>({
+    appReady: false,
+    ensureAppLocale: () => undefined,
+});
+
+export function useLocaleTier() {
+    return useContext(LocaleTierContext);
+}
+
+// preloadPreferredLocale 在 React 挂载前立即触发轻量核心语言包下载（~18KB），首屏不再阻塞在 165KB 全量包上。
 export function preloadPreferredLocale() {
     const preference = useSettingStore.getState().locale;
     const locale: Locale = Object.hasOwn(locales, preference) ? preference : 'zh_hans';
-    void loadMessages(locale).catch(() => undefined);
+    void loadCoreMessages(locale).catch(() => undefined);
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
     const preference = useSettingStore((state) => state.locale);
     const locale = Object.hasOwn(locales, preference) ? preference : 'zh_hans';
-    const [active, setActive] = useState<{ locale: Locale; messages: AbstractIntlMessages }>();
+    const [active, setActive] = useState<{ locale: Locale; messages: AbstractIntlMessages; hasApp: boolean }>();
     const [failed, setFailed] = useState<Locale>();
+    const [wantApp, setWantApp] = useState(false);
 
     useEffect(() => {
         let current = true;
-        void loadMessages(locale).then(
-            (messages) => {
+        void loadCoreMessages(locale).then(
+            (coreMsgs) => {
                 if (!current) return;
-                setActive({ locale, messages });
+                setActive((prev) =>
+                    prev && prev.locale === locale && prev.hasApp
+                        ? prev
+                        : { locale, messages: coreMsgs, hasApp: false },
+                );
                 setFailed(undefined);
             },
             () => {
                 if (current) setFailed(locale);
             },
         );
-        return () => { current = false; };
+        return () => {
+            current = false;
+        };
     }, [locale]);
+
+    // Authenticated routes call ensureAppLocale() immediately; guest pages warm up in idle time.
+    useEffect(() => {
+        if (!wantApp) return;
+        let current = true;
+        void Promise.all([loadCoreMessages(locale), loadAppMessages(locale)]).then(
+            ([coreMsgs, appMsgs]) => {
+                if (!current) return;
+                setActive({ locale, messages: { ...coreMsgs, ...appMsgs }, hasApp: true });
+                setFailed(undefined);
+            },
+            () => {
+                if (current) setFailed(locale);
+            },
+        );
+        return () => {
+            current = false;
+        };
+    }, [locale, wantApp]);
 
     const displayed = locales[active?.locale ?? locale];
     const showError = failed === locale;
+    const appReady = Boolean(active && active.locale === locale && active.hasApp);
 
     useEffect(() => {
         document.documentElement.lang = displayed.tag;
@@ -65,7 +108,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     }, [displayed.tag, showError]);
 
     return (
-        <>
+        <LocaleTierContext.Provider value={{ appReady, ensureAppLocale: () => setWantApp(true) }}>
             {active && (
                 <IntlProvider locale={displayed.tag} messages={active.messages} timeZone="Asia/Shanghai">
                     {children}
@@ -79,6 +122,6 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
                     </button>
                 </div>
             )}
-        </>
+        </LocaleTierContext.Provider>
     );
 }

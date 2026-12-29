@@ -27,6 +27,7 @@ export interface APIKeyFormState {
     tpm?: number;
     concurrent?: number;
     org_id?: number;
+    is_management?: boolean;
 }
 
 /** 创建载荷: 只送可编辑字段, 密钥值留给后端生成并一次性返回。 */
@@ -72,6 +73,7 @@ export function toAPIKeyCreatePayload(form: APIKeyFormState): APIKeyCreatePayloa
         tpm: form.tpm ?? 0,
         concurrent: form.concurrent ?? 0,
         ...(form.org_id && form.org_id > 0 ? { org_id: form.org_id } : {}),
+        ...(form.is_management ? { is_management: true } : {}),
     };
 }
 

@@ -11,6 +11,8 @@ import "encoding/json"
 type apiKeyDumpRow struct {
 	ID                  int               `json:"id"`
 	UserID              uint              `json:"user_id"`
+	OrgID               uint              `json:"org_id,omitempty"`
+	IsManagement        bool              `json:"is_management,omitempty"`
 	Name                string            `json:"name"`
 	APIKey              string            `json:"api_key,omitempty"` // 老备份的明文, 导入换算后即丢弃。
 	KeyHash             string            `json:"key_hash,omitempty"`
@@ -40,6 +42,8 @@ func apiKeyToDumpRow(k APIKey) apiKeyDumpRow {
 	return apiKeyDumpRow{
 		ID:                  k.ID,
 		UserID:              k.UserID,
+		OrgID:               k.OrgID,
+		IsManagement:        k.IsManagement,
 		Name:                k.Name,
 		KeyHash:             k.KeyHash,
 		KeyPrefix:           k.KeyPrefix,
@@ -69,6 +73,8 @@ func apiKeyFromDumpRow(r apiKeyDumpRow) APIKey {
 	return APIKey{
 		ID:                  r.ID,
 		UserID:              r.UserID,
+		OrgID:               r.OrgID,
+		IsManagement:        r.IsManagement,
 		Name:                r.Name,
 		APIKey:              r.APIKey,
 		KeyHash:             r.KeyHash,

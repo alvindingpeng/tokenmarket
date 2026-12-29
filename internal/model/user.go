@@ -164,6 +164,10 @@ type User struct {
 	AutoRechargeThreshold float64   `json:"auto_recharge_threshold" gorm:"type:decimal(18,6);not null;default:0"`
 	AutoRechargeAmount    float64   `json:"auto_recharge_amount" gorm:"type:decimal(18,6);not null;default:0"`
 	AutoRechargeLastAt    int64     `json:"auto_recharge_last_at,omitempty" gorm:"not null;default:0"`
+	InvoiceTitle          string    `json:"invoice_title,omitempty" gorm:"size:200;not null;default:''"`
+	InvoiceTaxID          string    `json:"invoice_tax_id,omitempty" gorm:"size:100;not null;default:''"`
+	InvoiceAddress        string    `json:"invoice_address,omitempty" gorm:"size:300;not null;default:''"`
+	BillingEmail          string    `json:"billing_email,omitempty" gorm:"size:160;not null;default:''"`
 	CreatedAt             time.Time `json:"created_at"`
 }
 

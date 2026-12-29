@@ -47,6 +47,7 @@ const REVEAL_VIEWPORT = { once: true, amount: 0.18 } as const;
 function LandingHeader({ siteName, onEnter }: { siteName: string; onEnter: () => void }) {
     const t = useTranslations('landing');
     const links = [
+        { href: '/leaderboard', label: t('nav.leaderboard') },
         { href: '/status', label: t('nav.status') },
         { href: '#flow', label: t('nav.flow') },
         { href: '#features', label: t('nav.features') },

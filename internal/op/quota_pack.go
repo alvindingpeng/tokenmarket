@@ -439,3 +439,127 @@ func packReleaseTx(tx *gorm.DB, packID uint64, packHeld float64) error {
 		"status":     nextStatus,
 	}).Error
 }
+
+// QuotaPackToggleAutoRenew allows a user to cancel or re-enable auto-renewal for a quota pack instance.
+func QuotaPackToggleAutoRenew(ctx context.Context, userID uint, packID uint64, canceled bool) (model.UserQuotaPack, error) {
+	var pack model.UserQuotaPack
+	if err := db.GetDB().WithContext(ctx).First(&pack, packID).Error; err != nil {
+		return model.UserQuotaPack{}, err
+	}
+	if pack.UserID != userID {
+		return model.UserQuotaPack{}, gorm.ErrRecordNotFound
+	}
+	if err := db.GetDB().WithContext(ctx).Model(&pack).Update("auto_renew_canceled", canceled).Error; err != nil {
+		return model.UserQuotaPack{}, err
+	}
+	pack.AutoRenewCanceled = canceled
+	return pack, nil
+}
+
+// QuotaPackProcessAutoRenew expires overdue packs and renews eligible AutoRenew packs inside a write-locked tx.
+func QuotaPackProcessAutoRenew(ctx context.Context) (int, error) {
+	now := time.Now()
+	_ = db.GetDB().WithContext(ctx).Model(&model.UserQuotaPack{}).
+		Where("status = ? AND expires_at <= ?", model.QuotaPackStatusActive, now).
+		Update("status", model.QuotaPackStatusExpired).Error
+
+	windowStart := now.Add(-24 * time.Hour)
+	windowEnd := now.Add(15 * time.Minute)
+	var candidates []model.UserQuotaPack
+	if err := db.GetDB().WithContext(ctx).
+		Where("renewed_at IS NULL AND auto_renew_canceled = ? AND expires_at >= ? AND expires_at <= ?", false, windowStart, windowEnd).
+		Limit(200).
+		Find(&candidates).Error; err != nil {
+		return 0, err
+	}
+	renewed := 0
+	for _, oldPack := range candidates {
+		var plan model.QuotaPackPlan
+		if err := db.GetDB().WithContext(ctx).First(&plan, oldPack.PlanID).Error; err != nil {
+			continue
+		}
+		if !plan.Enabled || !plan.AutoRenew {
+			continue
+		}
+		var newPack model.UserQuotaPack
+		err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := db.AcquireWriteLock(tx); err != nil {
+				return err
+			}
+			claim := tx.Model(&model.UserQuotaPack{}).
+				Where("id = ? AND renewed_at IS NULL", oldPack.ID).
+				Update("renewed_at", now)
+			if claim.Error != nil {
+				return claim.Error
+			}
+			if claim.RowsAffected != 1 {
+				return nil
+			}
+			if plan.Price > 0 {
+				debit := tx.Exec(
+					"UPDATE users SET balance = balance - ? WHERE id = ? AND balance - frozen >= ?",
+					plan.Price, oldPack.UserID, plan.Price,
+				)
+				if debit.Error != nil {
+					return debit.Error
+				}
+				if debit.RowsAffected != 1 {
+					return errInsufficientBalance
+				}
+				if err := ledgerRecord(tx, model.BillingLedger{
+					UserID:       oldPack.UserID,
+					Kind:         model.LedgerKindPackPurchase,
+					Amount:       -plan.Price,
+					BalanceAfter: balanceOf(tx, oldPack.UserID),
+					Note:         fmt.Sprintf("自动续订额度包 %s", plan.Name),
+				}); err != nil {
+					return err
+				}
+			}
+			startAt := oldPack.ExpiresAt
+			if startAt.Before(now) {
+				startAt = now
+			}
+			newPack = model.UserQuotaPack{
+				UserID:        oldPack.UserID,
+				PlanID:        plan.ID,
+				PlanName:      plan.Name,
+				TotalQuota:    plan.QuotaAmount,
+				DailyLimit:    plan.DailyLimit,
+				DailyResetDay: startAt.Format("2006-01-02"),
+				AllowedModels: slices.Clone(plan.AllowedModels),
+				StartsAt:      startAt,
+				ExpiresAt:     startAt.Add(time.Duration(plan.DurationDays) * 24 * time.Hour),
+				Status:        model.QuotaPackStatusActive,
+			}
+			return tx.Create(&newPack).Error
+		})
+		if err != nil {
+			continue
+		}
+		if newPack.ID > 0 {
+			renewed++
+			if plan.Price > 0 {
+				UserTouchBalance(oldPack.UserID)
+			}
+			if plan.GrantTier != "" {
+				if err := db.GetDB().WithContext(ctx).Model(&model.User{}).Where("id = ?", oldPack.UserID).Update("tier", plan.GrantTier).Error; err == nil {
+					if u, uErr := UserGetByID(oldPack.UserID); uErr == nil {
+						u.Tier = model.UserTier(plan.GrantTier)
+						userCache.Set(int(oldPack.UserID), u)
+					}
+				}
+			}
+			_ = NotificationCreate(
+				ctx,
+				oldPack.UserID,
+				model.NotificationTypeRecharge,
+				"额度包已自动续订",
+				fmt.Sprintf("套餐「%s」已自动续订，有效期至 %s。", plan.Name, newPack.ExpiresAt.Format("2006-01-02 15:04")),
+				"/wallet",
+				newPack.ID,
+			)
+		}
+	}
+	return renewed, nil
+}

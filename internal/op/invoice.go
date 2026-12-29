@@ -26,9 +26,13 @@ type MonthlyStatement struct {
 	InvoiceID    string                 `json:"invoice_id"`
 	Month        string                 `json:"month"`
 	AccountType  string                 `json:"account_type"` // personal | organization
-	AccountName  string                 `json:"account_name"`
-	AccountEmail string                 `json:"account_email,omitempty"`
-	UserID       uint                   `json:"user_id,omitempty"`
+	AccountName    string                 `json:"account_name"`
+	AccountEmail   string                 `json:"account_email,omitempty"`
+	InvoiceTitle   string                 `json:"invoice_title,omitempty"`
+	InvoiceTaxID   string                 `json:"invoice_tax_id,omitempty"`
+	InvoiceAddress string                 `json:"invoice_address,omitempty"`
+	BillingEmail   string                 `json:"billing_email,omitempty"`
+	UserID         uint                   `json:"user_id,omitempty"`
 	OrgID        uint                   `json:"org_id,omitempty"`
 	Currency     string                 `json:"currency"`
 	PeriodStart  string                 `json:"period_start"`
@@ -76,6 +80,10 @@ func BuildMonthlyStatement(ctx context.Context, userID, orgID uint, month string
 		stmt.InvoiceID = fmt.Sprintf("INV-%s-O%d", compact, orgID)
 		stmt.AccountType = "organization"
 		stmt.AccountName = org.Name
+		stmt.InvoiceTitle = org.InvoiceTitle
+		stmt.InvoiceTaxID = org.InvoiceTaxID
+		stmt.InvoiceAddress = org.InvoiceAddress
+		stmt.BillingEmail = org.BillingEmail
 		stmt.OrgID = org.ID
 		stmt.Balance = org.Balance
 		stmt.CreditLimit = org.CreditLimit
@@ -89,6 +97,10 @@ func BuildMonthlyStatement(ctx context.Context, userID, orgID uint, month string
 		stmt.AccountType = "personal"
 		stmt.AccountName = user.Username
 		stmt.AccountEmail = user.Email
+		stmt.InvoiceTitle = user.InvoiceTitle
+		stmt.InvoiceTaxID = user.InvoiceTaxID
+		stmt.InvoiceAddress = user.InvoiceAddress
+		stmt.BillingEmail = user.BillingEmail
 		stmt.UserID = user.ID
 		stmt.Balance = user.Balance
 		stmt.CreditLimit = user.CreditLimit
@@ -138,4 +150,34 @@ func BuildMonthlyStatement(ctx context.Context, userID, orgID uint, month string
 		return stmt.Lines[i].Cost > stmt.Lines[j].Cost
 	})
 	return stmt, nil
+}
+
+// UserUpdateBillingProfile updates personal invoice title, tax ID, address, and billing email.
+func UserUpdateBillingProfile(ctx context.Context, userID uint, title, taxID, address, billingEmail string) error {
+	if err := db.GetDB().WithContext(ctx).Model(&model.User{}).Where("id = ?", userID).Updates(map[string]any{
+		"invoice_title":   title,
+		"invoice_tax_id":  taxID,
+		"invoice_address": address,
+		"billing_email":   billingEmail,
+	}).Error; err != nil {
+		return err
+	}
+	if u, uErr := UserGetByID(userID); uErr == nil {
+		u.InvoiceTitle = title
+		u.InvoiceTaxID = taxID
+		u.InvoiceAddress = address
+		u.BillingEmail = billingEmail
+		userCache.Set(int(userID), u)
+	}
+	return nil
+}
+
+// OrgUpdateBillingProfile updates organization invoice title, tax ID, address, and billing email.
+func OrgUpdateBillingProfile(ctx context.Context, orgID uint, title, taxID, address, billingEmail string) error {
+	return db.GetDB().WithContext(ctx).Model(&model.Organization{}).Where("id = ?", orgID).Updates(map[string]any{
+		"invoice_title":   title,
+		"invoice_tax_id":  taxID,
+		"invoice_address": address,
+		"billing_email":   billingEmail,
+	}).Error
 }

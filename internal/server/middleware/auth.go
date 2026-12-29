@@ -88,6 +88,10 @@ func APIKeyAuth() gin.HandlerFunc {
 			apiKey = key
 		} else if authorization := c.Request.Header.Get("Authorization"); authorization != "" {
 			apiKey = strings.TrimPrefix(authorization, "Bearer ")
+		} else if googKey := c.Request.Header.Get("x-goog-api-key"); googKey != "" {
+			apiKey = googKey
+		} else if queryKey := c.Query("key"); queryKey != "" {
+			apiKey = queryKey
 		}
 
 		if apiKey == "" {
@@ -100,6 +104,11 @@ func APIKeyAuth() gin.HandlerFunc {
 		apiKeyObj, err := op.APIKeyResolveCredential(apiKey, c.Request.Context())
 		if err != nil {
 			resp.Error(c, http.StatusUnauthorized, resp.ErrUnauthorized)
+			c.Abort()
+			return
+		}
+		if apiKeyObj.IsManagement {
+			resp.Error(c, http.StatusForbidden, "management API key cannot be used for model inference; use a standard sk- key")
 			c.Abort()
 			return
 		}

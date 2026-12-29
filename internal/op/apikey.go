@@ -48,7 +48,12 @@ func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
 	if key.RPM < 0 || key.TPM < 0 || key.Concurrent < 0 {
 		return fmt.Errorf("rate limits must be non-negative")
 	}
-	plaintext, err := GenerateAPIKey()
+	var plaintext string
+	if key.IsManagement {
+		plaintext, err = GenerateManagementAPIKey()
+	} else {
+		plaintext, err = GenerateAPIKey()
+	}
 	if err != nil {
 		return fmt.Errorf("failed to generate api key: %w", err)
 	}
@@ -56,20 +61,38 @@ func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
 	return apiKeyInsert(key, ctx)
 }
 
-// GenerateAPIKey 生成服务端签发的高熵 Key: "sk-" + 应用名 + 48 位 base62(crypto/rand, 约 283 bit)。
-// 生成收敛在 op 层, 是「新建必随机」这条不变量的唯一出口, 不依赖调用方自觉。
-func GenerateAPIKey() (string, error) {
+func generateRandomKeySuffix() (string, error) {
 	const keyChars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	b := make([]byte, 48)
-	max := big.NewInt(int64(len(keyChars)))
+	maxVal := big.NewInt(int64(len(keyChars)))
 	for i := range b {
-		n, err := rand.Int(rand.Reader, max)
+		n, err := rand.Int(rand.Reader, maxVal)
 		if err != nil {
 			return "", err
 		}
 		b[i] = keyChars[n.Int64()]
 	}
-	return "sk-" + conf.APP_NAME + "-" + string(b), nil
+	return string(b), nil
+}
+
+// GenerateAPIKey 生成服务端签发的高熵 Key: "sk-" + 应用名 + 48 位 base62(crypto/rand, 约 283 bit)。
+// 生成收敛在 op 层, 是「新建必随机」这条不变量的唯一出口, 不依赖调用方自觉。
+func GenerateAPIKey() (string, error) {
+	suffix, err := generateRandomKeySuffix()
+	if err != nil {
+		return "", err
+	}
+	return "sk-" + conf.APP_NAME + "-" + suffix, nil
+}
+
+// GenerateManagementAPIKey 生成管理 API Key: "sk-admin-" + 应用名 + 48 位 base62。
+// 仅限 /api/v1/manage/* 程序化管理接口, 在推理数据面会被拒绝。
+func GenerateManagementAPIKey() (string, error) {
+	suffix, err := generateRandomKeySuffix()
+	if err != nil {
+		return "", err
+	}
+	return "sk-admin-" + conf.APP_NAME + "-" + suffix, nil
 }
 
 // apiKeyInsert 用 key.APIKey 换算指纹并落库。仅供 APIKeyCreate 与测试使用 ——

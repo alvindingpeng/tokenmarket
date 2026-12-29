@@ -169,6 +169,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.ClusterLease{},
 		&model.MCPServer{},
 		&model.MCPCallLog{},
+		&model.PromptTemplate{},
 		&model.InstalledPlugin{},
 		&model.WriteAnchor{},   // 空锚点表: 短事务读后写的写锁把手, 由 db.AcquireWriteLock 使用。
 		&migrate.MigrationRecord{},
