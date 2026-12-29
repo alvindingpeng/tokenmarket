@@ -168,6 +168,19 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 		}
 
+		// 用户级按模型上下文自动压缩（prune / summarize / hybrid）。
+		if !isMultipart && !isMediaProtocol(requestProtocol) {
+			compactedBody, _ := ApplyContextCompact(
+				c,
+				raw.Body,
+				requestProtocol,
+				uint(c.GetInt("api_key_user_id")),
+				c.GetInt("api_key_id"),
+				metadata.Model,
+			)
+			raw.Body = compactedBody
+		}
+
 		// 构建候选模型回退链: 先主模型，再 `models` 中声明的备用模型。
 		candidateModels := []string{metadata.Model}
 		for _, fb := range routingHints.FallbackModels {

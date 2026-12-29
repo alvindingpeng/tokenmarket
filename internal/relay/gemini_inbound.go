@@ -515,6 +515,10 @@ func copySwitchyardHeaders(dst, src http.Header) {
 		"X-Switchyard-Price-Input",
 		"X-Switchyard-Price-Output",
 		"X-Switchyard-Prompt",
+		"X-Switchyard-Compacted",
+		"X-Switchyard-Tokens-Before",
+		"X-Switchyard-Tokens-After",
+		"X-Switchyard-Compact-Strategy",
 	} {
 		if v := src.Get(h); v != "" {
 			dst.Set(h, v)

@@ -151,6 +151,10 @@ func playgroundChat(c *gin.Context) {
 		"X-Switchyard-Price-Input",
 		"X-Switchyard-Price-Output",
 		"X-Switchyard-Prompt",
+		"X-Switchyard-Compacted",
+		"X-Switchyard-Tokens-Before",
+		"X-Switchyard-Tokens-After",
+		"X-Switchyard-Compact-Strategy",
 	} {
 		if v := upstreamResp.Header.Get(hdr); v != "" {
 			c.Header(hdr, v)

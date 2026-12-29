@@ -921,6 +921,49 @@
         "copied": "MCP config copied",
         "copyFailed": "Copy failed"
       }
+    },
+    "contextCompact": {
+      "title": "Context Auto-Compression",
+      "desc": "Configure automatic context compression per model across OpenAI, Anthropic, and Gemini inbound routes while preserving system prompts and tool call/result pairs.",
+      "addRule": "Add Rule",
+      "totalTriggers": "Total Compactions",
+      "totalSaved": "Tokens Saved",
+      "modelPattern": "Model Pattern",
+      "modelHint": "Supports exact names (claude-sonnet-4), prefix wildcards (claude-*), or global default *. Priority: exact > longest prefix > *.",
+      "modelRequired": "Model pattern is required",
+      "strategyLabel": "Strategy",
+      "strategy": {
+        "hybrid": {
+          "title": "Hybrid (Recommended)",
+          "desc": "Prune noise free first, then summarize if still over threshold"
+        },
+        "prune": {
+          "title": "Smart Prune",
+          "desc": "Fold older tool outputs and thinking blocks at zero extra cost"
+        },
+        "summarize": {
+          "title": "Summarize",
+          "desc": "Summarize older turns via a cheap model with prefix caching"
+        }
+      },
+      "triggerTokens": "Trigger Threshold (Tokens)",
+      "keepRecentTurns": "Keep Recent Turns",
+      "maxToolChars": "Max Tool Result Chars",
+      "summaryModel": "Summary Model",
+      "summaryModelPlaceholder": "Blank uses the request model (cheap fast model recommended)",
+      "summaryMaxTokens": "Summary Max Tokens",
+      "summaryPrompt": "Custom Summary Prompt (Optional)",
+      "summaryPromptPlaceholder": "Blank uses the built-in technical compressor prompt",
+      "billingNote": "Note: Summarization calls are billed to your own wallet balance; identical conversation prefixes hit the summary cache with no repeat charge.",
+      "cancel": "Cancel",
+      "save": "Save Rule",
+      "saved": "Compression rule saved",
+      "saveFailed": "Failed to save rule",
+      "empty": "No compression rules yet. Click Add Rule to enable automatic compression for a model or global *.",
+      "ruleMeta": ">= {tokens} · Keep {turns} turns",
+      "ruleHits": "{count} compactions",
+      "ruleSaved": "Saved {tokens} tokens",
+      "optOutHint": "Send header X-Switchyard-Compact: off to skip compression per request. Compacted responses include X-Switchyard-Compacted, X-Switchyard-Tokens-Before, and X-Switchyard-Tokens-After."
     }
   },
   "group": {

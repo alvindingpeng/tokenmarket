@@ -921,6 +921,49 @@
         "copied": "MCP 配置已复制",
         "copyFailed": "复制失败"
       }
+    },
+    "contextCompact": {
+      "title": "上下文自动压缩",
+      "desc": "按模型配置超长上下文的自动压缩策略（支持 OpenAI、Anthropic 与 Gemini 原生入站），自动保护 system 提示词与 tool_use/tool_result 成对结构。",
+      "addRule": "新增规则",
+      "totalTriggers": "累计压缩次数",
+      "totalSaved": "累计节省 Token",
+      "modelPattern": "适用模型",
+      "modelHint": "支持精确模型名（如 claude-sonnet-4）、前缀通配（如 claude-*）或全局默认 *。匹配优先级：精确 > 最长前缀 > *。",
+      "modelRequired": "请填写适用模型",
+      "strategyLabel": "压缩策略",
+      "strategy": {
+        "hybrid": {
+          "title": "混合模式（推荐）",
+          "desc": "先零成本剪裁噪声，仍超阈值再摘要"
+        },
+        "prune": {
+          "title": "智能剪裁",
+          "desc": "折叠旧工具输出与思考块，0 额外费用"
+        },
+        "summarize": {
+          "title": "摘要压缩",
+          "desc": "调用廉价模型摘要早期对话并缓存前缀"
+        }
+      },
+      "triggerTokens": "触发阈值 (Token)",
+      "keepRecentTurns": "保留最近轮数",
+      "maxToolChars": "工具输出上限 (字符)",
+      "summaryModel": "摘要模型",
+      "summaryModelPlaceholder": "留空默认使用当前请求模型（推荐选便宜小模型）",
+      "summaryMaxTokens": "摘要最大 Token",
+      "summaryPrompt": "自定义摘要提示词（可选）",
+      "summaryPromptPlaceholder": "留空使用内置技术上下文压缩提示词",
+      "billingNote": "提示：摘要模式调用廉价小模型产生的少量费用将直接计入当前账户余额，相同历史前缀会命中缓存不重复计费。",
+      "cancel": "取消",
+      "save": "保存规则",
+      "saved": "压缩规则已保存",
+      "saveFailed": "保存失败",
+      "empty": "暂未配置压缩规则。点击右上角「新增规则」为指定模型或全局 * 开启自动压缩。",
+      "ruleMeta": "≥ {tokens} · 保留 {turns} 轮",
+      "ruleHits": "触发 {count} 次",
+      "ruleSaved": "节省 {tokens} tokens",
+      "optOutHint": "单次请求可携带请求头 X-Switchyard-Compact: off 临时跳过压缩；触发压缩时将返回 X-Switchyard-Compacted、X-Switchyard-Tokens-Before 与 X-Switchyard-Tokens-After。"
     }
   },
   "group": {
