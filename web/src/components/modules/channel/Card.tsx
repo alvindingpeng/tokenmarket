@@ -6,7 +6,7 @@ import {
     MorphingDialogDescription,
 } from '@/components/ui/morphing-dialog';
 import { lazy, Suspense, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { CheckCircle2, DollarSign, Layers, Loader2, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
 import { ReviewBadge } from './ReviewBadge';
@@ -155,54 +155,58 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                     // min-h 用固定 rem 兜底保证可读, 宽度按断点自适应, 内部滚动处理超高内容。
                     className="relative flex h-fit min-h-[min(20rem,calc(100dvh-3rem))] max-h-[calc(100dvh-1rem)] w-full flex-col overflow-y-auto overscroll-contain rounded-3xl bg-card p-4 text-card-foreground md:max-w-3xl lg:max-w-4xl"
                 >
-                    {/* 高度固定在外层, 与表单自带的高度取同一值: 切换时两者同高, 弹窗才不会随内容缩放。
-                        两个视图绝对定位重叠, 退场与入场同时进行: 串行会在两段动画之间留出谁都不在的空档。
-                        重叠期间旧视图 pointer-events-none, 否则正在淡出的那份还能挡住点击。
-                        位移方向表达前进与后退: 进编辑时表单自右侧推入, 返回统计时反向。 */}
                     {/* 高度取与表单同一的 SHELL_HEIGHT 阶梯: 常态固定 rem(统计/编辑切换不缩放),
                         矮屏按 100dvh 夹住 —— 否则固定高度撑破外层 max-h, overflow-hidden 把底部按钮裁出可视区。
                         这里不能再加 flex-1: flex-basis:0 在纵轴会盖过 height, 容器塌成 0 后被外层 min-h 撑成 320px,
-                        表单按 464px 渲染, 底部按钮被 overflow-hidden 裁掉且无处可滚(弹窗"锁死")。 */}
-                    <MorphingDialogDescription className={`relative ${SHELL_HEIGHT} min-h-0 overflow-hidden`}>
-                        <Suspense
-                            fallback={
-                                <div className="flex h-full items-center justify-center text-muted-foreground">
-                                    <Loader2 className="size-5 animate-spin" />
-                                </div>
-                            }
-                        >
-                            <AnimatePresence initial={false}>
-                                {openInEditing ? (
-                                    <motion.div
-                                        key="form"
-                                        initial={{ opacity: 0, x: 20 }}
-                                        animate={{ opacity: 1, x: 0 }}
-                                        exit={{ opacity: 0, x: 20, pointerEvents: 'none' }}
-                                        transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                                        className="absolute inset-0"
-                                    >
-                                        <ChannelForm
-                                            channelId={channel.channel_id}
-                                            onBack={() => setOpenInEditing(false)}
-                                        />
-                                    </motion.div>
-                                ) : (
-                                    <motion.div
-                                        key="stats"
-                                        initial={{ opacity: 0, x: -20 }}
-                                        animate={{ opacity: 1, x: 0 }}
-                                        exit={{ opacity: 0, x: -20, pointerEvents: 'none' }}
-                                        transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                                        className="absolute inset-0 overflow-y-auto overscroll-contain"
-                                    >
-                                        <ChannelStats
-                                            channel={channel}
-                                            onEdit={() => setOpenInEditing(true)}
-                                        />
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
-                        </Suspense>
+                        表单按 464px 渲染, 底部按钮被 overflow-hidden 裁掉且无处可滚(弹窗"锁死")。
+                        统计与编辑互斥渲染, 每个分支各自包裹 Suspense, 避免懒加载挂起中断退场造成两视图重叠。 */}
+                    <MorphingDialogDescription
+                        disableLayoutAnimation
+                        className={`relative ${SHELL_HEIGHT} min-h-0 overflow-hidden`}
+                    >
+                        {openInEditing ? (
+                            <motion.div
+                                key="form"
+                                initial={{ opacity: 0, x: 16 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{ duration: 0.14, ease: 'easeOut' }}
+                                className="h-full w-full"
+                            >
+                                <Suspense
+                                    fallback={
+                                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                                            <Loader2 className="size-5 animate-spin" />
+                                        </div>
+                                    }
+                                >
+                                    <ChannelForm
+                                        channelId={channel.channel_id}
+                                        onBack={() => setOpenInEditing(false)}
+                                    />
+                                </Suspense>
+                            </motion.div>
+                        ) : (
+                            <motion.div
+                                key="stats"
+                                initial={{ opacity: 0, x: -16 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{ duration: 0.14, ease: 'easeOut' }}
+                                className="h-full w-full overflow-y-auto overscroll-contain"
+                            >
+                                <Suspense
+                                    fallback={
+                                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                                            <Loader2 className="size-5 animate-spin" />
+                                        </div>
+                                    }
+                                >
+                                    <ChannelStats
+                                        channel={channel}
+                                        onEdit={() => setOpenInEditing(true)}
+                                    />
+                                </Suspense>
+                            </motion.div>
+                        )}
                     </MorphingDialogDescription>
                 </MorphingDialogContent>
             </MorphingDialogContainer>
