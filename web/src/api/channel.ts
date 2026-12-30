@@ -213,6 +213,7 @@ export type ChannelDetail = {
      */
     sub_platform?: string;
     enabled: boolean;
+    max_concurrency?: number;
     base_url: string; // 上游地址，各协议共用。
     openai_chat_completion_path: string;
     openai_response_path: string;
@@ -283,6 +284,7 @@ export type ChannelStats = StatsMetrics & {
     user_id: number; // 渠道归属者，管理员视图下用于区分他人渠道。
     channel_name: string;
     enabled: boolean;
+    max_concurrency?: number;
     shared: boolean; // 是否已发布给用户。
     share_code: string; // 发布后对外展示的编码（4 位纯数字，1001 起），未发布为空。
     review_status: ChannelReviewStatus; // 准入审核状态，卡片徽章与发布闸口提示都从这里取。
@@ -347,6 +349,7 @@ export type ChannelStatsFormatted = {
     user_id: number;
     channel_name: string;
     enabled: boolean;
+    max_concurrency?: number;
     shared: boolean;
     share_code: string;
     review_status: ChannelReviewStatus;
@@ -483,6 +486,7 @@ const channelStatsFormattedQueryOptions = queryOptions({
         user_id: item.user_id,
         channel_name: item.channel_name,
         enabled: item.enabled,
+        max_concurrency: item.max_concurrency ?? 0,
         shared: item.shared,
         share_code: item.share_code,
         review_status: item.review_status,

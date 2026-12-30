@@ -119,6 +119,7 @@ type ChannelConfig struct {
 	MatchRegex                string         `json:"match_regex"`                                                                                            // 拉取模型列表时的过滤表达式; 留空表示不过滤。
 	ModelAutoAdd              bool           `json:"model_auto_add" gorm:"column:model_auto_add;default:false"`                                              // 保存后自动探测上游模型并入渠道; 默认关, 只增不删、授权按位 OR。
 	KeyRotationStrategy       string         `json:"key_rotation_strategy" gorm:"default:roundrobin"`                                                        // Key 轮换策略: roundrobin(轮询) / random(随机) / failover(故障切换) / quota_balance(按订阅余量均衡)。
+	MaxConcurrency            int64          `json:"max_concurrency" gorm:"column:max_concurrency;not null;default:0"`                                       // 渠道级上游最大并发会话数, 0 表示不限制; 所有调用该渠道的模型/Key/会话共享此上限。
 	// BalanceProbe* configures optional active upstream balance probing for compatible providers.
 	BalanceProbePreset          string  `json:"balance_probe_preset,omitempty" gorm:"size:32;not null;default:''"`
 	BalanceProbeURL             string  `json:"balance_probe_url,omitempty" gorm:"size:512;not null;default:''"`
@@ -327,7 +328,8 @@ type ChannelStats struct {
 	ChannelName string `json:"channel_name"` // 渠道名称。
 	Shared      bool   `json:"shared"`       // 是否已发布到用户侧。
 	ShareCode   string `json:"share_code"`   // 发布唯一编码; 未发布为空。
-	Enabled     bool   `json:"enabled"`      // 渠道是否可用, 供列表页的开关与过滤使用。
+	Enabled        bool  `json:"enabled"`                   // 渠道是否可用, 供列表页的开关与过滤使用。
+	MaxConcurrency int64 `json:"max_concurrency,omitempty"` // 渠道级上游并发上限, 0 表示不限制。
 	// 渠道级额度暂停与 Enabled 是两回事: 前者由上游明确余额不足自动写入, 后者是人工开关,
 	// 二者互不覆盖。暂停截止时间随列表外露, 卡片才能给出暂停原因与剩余时长并提供提前恢复入口,
 	// 不必再为这一列单开接口。

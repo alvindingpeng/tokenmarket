@@ -1147,6 +1147,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 						stop(keyRetryError, upstreamStatus(keyRetryError))
 						return
 					}
+					if decision.ConcurrentBlocked && !usingStandby && pickGroupItem(group, 0).ID != 0 {
+						continue
+					}
 					if !waitAvailable() {
 						return
 					}

@@ -32,3 +32,40 @@ func TestRateScopeModelsSharedAndSpecific(t *testing.T) {
 		t.Fatal("specific limit")
 	}
 }
+
+func TestChannelMaxConcurrencySharedAcrossModels(t *testing.T) {
+	const chID = 987654
+	channelCache.Set(chID, model.Channel{
+		ID:            chID,
+		ChannelConfig: model.ChannelConfig{Name: "conc-test", MaxConcurrency: 3},
+	})
+	defer channelCache.Del(chID)
+
+	ratePolicyMu.Lock()
+	old := ratePolicyCache
+	ratePolicyCache = []model.RateLimitPolicy{
+		{ScopeType: model.RateScopeChannel, ScopeID: chID, Enabled: true, Concurrent: 5},
+		{ScopeType: model.RateScopeChannel, ScopeID: chID, ModelName: "gpt-5", Enabled: true, Concurrent: 2},
+	}
+	ratePolicyMu.Unlock()
+	defer func() { ratePolicyMu.Lock(); ratePolicyCache = old; ratePolicyMu.Unlock() }()
+
+	// Shared "" counter must always be enforced when Channel.MaxConcurrency > 0.
+	models := RateScopeModels(model.RateScopeChannel, chID, "claude-4")
+	if len(models) != 1 || models[0] != "" {
+		t.Fatalf("expected shared empty model scope, got %v", models)
+	}
+	modelsBoth := RateScopeModels(model.RateScopeChannel, chID, "gpt-5")
+	if len(modelsBoth) != 2 || modelsBoth[0] != "" || modelsBoth[1] != "gpt-5" {
+		t.Fatalf("expected shared+specific scopes, got %v", modelsBoth)
+	}
+
+	// Stricter limit wins: channel policy=5 vs channel.MaxConcurrency=3 -> 3.
+	if _, _, conc := RateLimitsFor(model.RateScopeChannel, chID, ""); conc != 3 {
+		t.Fatalf("expected shared concurrency=3 (stricter of 5 and 3), got %d", conc)
+	}
+	// Model policy=2 vs channel.MaxConcurrency=3 -> 2.
+	if _, _, conc := RateLimitsFor(model.RateScopeChannel, chID, "gpt-5"); conc != 2 {
+		t.Fatalf("expected model concurrency=2 (stricter of 2 and 3), got %d", conc)
+	}
+}

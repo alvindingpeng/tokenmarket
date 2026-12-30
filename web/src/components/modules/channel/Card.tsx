@@ -86,6 +86,11 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                             {channel.trust_level && channel.trust_level !== 'trusted' && (
                                 <TrustBadge level={channel.trust_level} />
                             )}
+                            {(channel.max_concurrency ?? 0) > 0 && (
+                                <span className="rounded-md border border-border/80 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                                    {t('maxConcurrencyBadge', { count: channel.max_concurrency! })}
+                                </span>
+                            )}
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
                             <Switch

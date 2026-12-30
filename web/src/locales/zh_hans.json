@@ -1925,7 +1925,8 @@
         "disabled": "渠道已禁用"
       },
       "brokenKeysSummary": "凭据熔断中：{keys}",
-      "brokenModelsSummary": "{count} 个模型熔断中"
+      "brokenModelsSummary": "{count} 个模型熔断中",
+      "maxConcurrencyBadge": "并发 ≤ {count}"
     },
     "stats": {
       "totalRequests": "总请求",
@@ -2065,6 +2066,8 @@
       "geminiCredentialHint": "该渠道需使用 Antigravity 授权的凭据。旧 Gemini CLI 凭据会 403 (缺少 scope)。",
       "egressWeightHint": "权重只在两条出口的实测得分完全相同时决定先后(大的先上), 不是流量比例。",
       "keyRotation": "凭据轮换策略",
+      "maxConcurrency": "上游最大并发数",
+      "maxConcurrencyHint": "留空或填 0 表示不限制。设置后，所有模型、Key 与用户会话调用该渠道时的实时并发总数不超过此值；超额时自动切换到同组其他可用渠道或排队等待。",
       "keyRotationHint": "发布与对外分组按渠道模型配置，内部调用自动对该模型下的可用 Key 池执行轮询（支持轮询、按剩余订阅余量均衡、随机、故障切换）并在单 Key 异常时自动切换。",
       "keyRotationGrantPool": "授权 Key 池轮询",
       "keyRotationRoundrobin": "轮询",

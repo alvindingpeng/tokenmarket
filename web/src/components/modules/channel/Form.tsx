@@ -439,6 +439,24 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                     </label>
                                 ))}
                             </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor={`${idPrefix}-max-concurrency`}>{t('maxConcurrency')}</Label>
+                                <Input
+                                    id={`${idPrefix}-max-concurrency`}
+                                    type="number"
+                                    min={0}
+                                    step={1}
+                                    placeholder="0"
+                                    value={state.max_concurrency > 0 ? String(state.max_concurrency) : ''}
+                                    onChange={(e) => {
+                                        const raw = e.target.value.trim();
+                                        const next = raw === '' ? 0 : Math.max(0, Math.floor(Number(raw) || 0));
+                                        setState({ ...state, max_concurrency: next });
+                                    }}
+                                    className="rounded-xl max-w-xs tabular-nums"
+                                />
+                                <p className="text-xs text-muted-foreground">{t('maxConcurrencyHint')}</p>
+                            </div>
                             {state.dialect === 'gemini_cli' && (
                                 <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
                                     <div className="space-y-2">

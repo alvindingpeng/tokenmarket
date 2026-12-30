@@ -24,6 +24,7 @@ export type ChannelFormState = {
     channel_id: number;
     base_url: string;
     enabled: boolean;
+    max_concurrency: number;
     proxy: boolean;
     openai_chat_completion_path: string;
     openai_response_path: string;
@@ -165,6 +166,7 @@ export const emptyFormState: ChannelFormState = {
     channel_id: 0,
     base_url: '',
     enabled: true,
+    max_concurrency: 0,
     proxy: false,
     openai_chat_completion_path: '/v1/chat/completions',
     openai_response_path: '/v1/responses',
@@ -218,6 +220,7 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         channel_id: channel.id,
         base_url: channel.base_url,
         enabled: channel.enabled,
+        max_concurrency: channel.max_concurrency ?? 0,
         proxy: channel.proxy,
         openai_chat_completion_path: channel.openai_chat_completion_path,
         openai_response_path: channel.openai_response_path,
@@ -292,6 +295,7 @@ export function toChannelConfig(state: ChannelFormState) {
         // 发空串保证切换方言时不会残留旧平台名把保存卡死。
         sub_platform: (state.dialect === 'subscription' || state.dialect === 'plugin') ? state.sub_platform.trim() : '',
         enabled: state.enabled,
+        max_concurrency: Math.max(0, Math.floor(Number(state.max_concurrency) || 0)),
         base_url: state.base_url.trim(),
         openai_chat_completion_path: state.openai_chat_completion_path.trim(),
         openai_response_path: state.openai_response_path.trim(),

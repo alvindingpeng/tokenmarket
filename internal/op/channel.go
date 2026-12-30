@@ -138,7 +138,8 @@ func ChannelStatsList(scope model.Scope) []model.ChannelStats {
 			ChannelName: channel.Name,
 			Shared:      channel.Shared,
 			ShareCode:   channel.ShareCode,
-			Enabled:     channel.Enabled,
+			Enabled:        channel.Enabled,
+			MaxConcurrency: channel.MaxConcurrency,
 			// 额度暂停截止时间与 enabled 并列外露: 前者是上游余额不足自动写入的硬暂停,
 			// 后者是人工开关, 列表页要把两者分开显示(暂停原因与剩余时长 + 提前恢复入口)。
 			DisabledUntil: channel.DisabledUntil,
@@ -524,6 +525,9 @@ func normalizeChannelConfig(ctx context.Context, config model.ChannelConfig) (mo
 	config.BalanceProbeUsedPath = strings.TrimSpace(config.BalanceProbeUsedPath)
 	if !validBalanceProbePreset(config.BalanceProbePreset) {
 		return config, fmt.Errorf("channel %s: unsupported balance probe preset %q", config.Name, config.BalanceProbePreset)
+	}
+	if config.MaxConcurrency < 0 {
+		return config, fmt.Errorf("channel %s: max_concurrency cannot be negative", config.Name)
 	}
 	if config.BalanceProbeScale < 0 {
 		return config, fmt.Errorf("channel %s: balance_probe_scale cannot be negative", config.Name)

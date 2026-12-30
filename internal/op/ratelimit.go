@@ -90,6 +90,11 @@ func RateLimitsFor(scopeType string, scopeID int, modelName string) (rpm int64, 
 			concurrent = stricterLimit(concurrent, key.Concurrent)
 		}
 	}
+	if scopeType == model.RateScopeChannel && scopeID > 0 {
+		if ch, ok := channelCache.Get(scopeID); ok && ch.MaxConcurrency > 0 {
+			concurrent = stricterLimit(concurrent, ch.MaxConcurrency)
+		}
+	}
 	return rpm, tpm, concurrent
 }
 
@@ -134,6 +139,11 @@ func RateScopeModels(kind string, id int, name string) []string {
 	ratePolicyMu.RUnlock()
 	if kind == model.RateScopeAPIKey && id > 0 {
 		if key, ok := apiKeyCache.Get(id); ok && (key.RPM > 0 || key.TPM > 0 || key.Concurrent > 0) {
+			shared = true
+		}
+	}
+	if kind == model.RateScopeChannel && id > 0 {
+		if ch, ok := channelCache.Get(id); ok && ch.MaxConcurrency > 0 {
 			shared = true
 		}
 	}

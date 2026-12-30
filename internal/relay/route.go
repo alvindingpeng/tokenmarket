@@ -281,7 +281,7 @@ func routeExplanation(group model.Group, chosen model.GroupItem, canary bool) mo
 		switch {
 		case !item.Available:
 			why = "unavailable"
-		case upstreamItemLimited(item):
+		case upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item):
 			why = "rate_or_concurrency_limit"
 		case group.Mode == model.GroupModeManual && item.ID != group.ActiveItemID:
 			why = "not_manual_target"
