@@ -10,6 +10,7 @@ import (
 
 	"github.com/alvindingpeng/switchyard/internal/model"
 	"github.com/alvindingpeng/switchyard/internal/op"
+	"github.com/alvindingpeng/switchyard/internal/ratelimit"
 )
 
 // RouteState 是一个分组的进程内路由状态; 跨该分组的全部请求共享。
@@ -112,7 +113,7 @@ func pickCanaryItem(group model.Group) (model.GroupItem, bool) {
 		return model.GroupItem{}, false
 	}
 	item := itemOf(group, group.RelayConfig.CanaryItemID)
-	if item.ID == 0 || !item.Available || upstreamItemLimited(item) {
+	if item.ID == 0 || !item.Available || upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item) {
 		return model.GroupItem{}, false
 	}
 	routeMu.Lock()
@@ -128,17 +129,160 @@ func pickCanaryItem(group model.Group) (model.GroupItem, bool) {
 	return item, true
 }
 
-func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
-	if group.Mode == model.GroupModeManual {
-		for _, item := range group.Items {
-			// 手动模式同样要过并发与策略配额检查: 人工指定只决定"选谁", 不代表可以绕过限流。
-			if item.ID == group.ActiveItemID && item.Available &&
-				!upstreamItemLimited(item) && !upstreamItemBlockedByPolicy(item) {
-				return item
+type pickOptions struct {
+	preferredItemID  int
+	statefulNoSwitch bool
+	overflowAllowed  bool
+}
+
+func channelConcurrencyUsage(channelID int) (active, limit int64, capped bool) {
+	if channelID <= 0 {
+		return 0, 0, false
+	}
+	ch, err := op.ChannelGet(channelID)
+	if err != nil || ch.MaxConcurrency <= 0 {
+		return 0, 0, false
+	}
+	used := limiter.ConcurrentUsageExact(ratelimit.Scope{Kind: model.RateScopeChannel, ID: channelID, Model: ""})
+	return used, ch.MaxConcurrency, true
+}
+
+// concurrencyWatermarkPenalty applies a smooth linear soft penalty (1.0 -> 0.85)
+// once a capped channel exceeds 80% concurrency utilization so traffic fans out
+// before hitting a hard wall.
+func concurrencyWatermarkPenalty(item model.GroupItem) float64 {
+	active, limit, capped := channelConcurrencyUsage(item.ChannelID)
+	if !capped || limit <= 0 {
+		return 1.0
+	}
+	ratio := float64(active) / float64(limit)
+	if ratio < 0.80 {
+		return 1.0
+	}
+	if ratio >= 1.0 {
+		return 0.85
+	}
+	return 1.0 - 0.15*((ratio-0.80)/0.20)
+}
+
+func pickHeadroomWeightedRandom(candidates []model.GroupItem) model.GroupItem {
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	weights := make([]int64, len(candidates))
+	var maxFree int64 = 4
+	cappedFlags := make([]bool, len(candidates))
+	for i, item := range candidates {
+		active, limit, capped := channelConcurrencyUsage(item.ChannelID)
+		if capped && limit > 0 {
+			cappedFlags[i] = true
+			free := max(int64(1), limit-active)
+			weights[i] = free
+			if free > maxFree {
+				maxFree = free
 			}
 		}
-		return model.GroupItem{}
 	}
+	var total int64
+	for i := range candidates {
+		if !cappedFlags[i] {
+			weights[i] = maxFree
+		}
+		total += weights[i]
+	}
+	if total <= 0 {
+		return candidates[rand.IntN(len(candidates))]
+	}
+	r := rand.Int64N(total)
+	var acc int64
+	for i, w := range weights {
+		acc += w
+		if r < acc {
+			return candidates[i]
+		}
+	}
+	return candidates[len(candidates)-1]
+}
+
+// allCandidatesConcurrencyBlocked reports whether at least one available member
+// is blocked by concurrency/policy limits and no available non-cooling member is free.
+func allCandidatesConcurrencyBlocked(group model.Group) bool {
+	routeMu.Lock()
+	route := groupRouteLocked(group)
+	now := time.Now().UnixMilli()
+	cooldowns := maps.Clone(route.Cooldowns)
+	routeMu.Unlock()
+
+	if group.Mode == model.GroupModeManual {
+		active := itemOf(group, group.ActiveItemID)
+		return active.ID != 0 && active.Available && upstreamItemBlockedByPolicy(active)
+	}
+	hasPolicyBlocked := false
+	for _, item := range group.Items {
+		if !item.Available {
+			continue
+		}
+		if upstreamItemBlockedByPolicy(item) {
+			hasPolicyBlocked = true
+			continue
+		}
+		if upstreamItemLimited(item) {
+			continue
+		}
+		if deadline, cooling := cooldowns[item.ID]; cooling && deadline > now {
+			continue
+		}
+		return false
+	}
+	return hasPolicyBlocked
+}
+
+func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
+	pref := 0
+	if len(preferred) > 0 {
+		pref = preferred[0]
+	}
+	chosen, _, _ := pickGroupItemWithOverflow(group, pickOptions{
+		preferredItemID: pref,
+		overflowAllowed: true,
+	})
+	return chosen
+}
+
+// pickGroupItemWithOverflow selects the next upstream member while enforcing
+// embedded concurrency overflow rules:
+//   - Overflow spills do NOT overwrite route.CurrentItemID or extend affinity.
+//   - Stateful/signed continuations and wait_only mode never switch away from a
+//     concurrency-saturated primary channel.
+//   - Manual mode stays strict unless concurrency_overflow_mode is explicitly set.
+func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.GroupItem, bool, bool) {
+	if group.Mode == model.GroupModeManual {
+		active := itemOf(group, group.ActiveItemID)
+		if active.ID != 0 && active.Available && !upstreamItemLimited(active) && !upstreamItemBlockedByPolicy(active) {
+			return active, false, false
+		}
+		if active.ID != 0 && active.Available && upstreamItemBlockedByPolicy(active) {
+			explicitMode := group.RelayConfig.ConcurrencyOverflowMode
+			canManualSpill := opts.overflowAllowed && !opts.statefulNoSwitch &&
+				(explicitMode == model.ConcurrencyOverflowSwitch || explicitMode == model.ConcurrencyOverflowWaitThenSwitch)
+			if canManualSpill {
+				for _, item := range group.Items {
+					if item.ID == active.ID || !item.Available {
+						continue
+					}
+					if upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item) {
+						continue
+					}
+					return item, true, true
+				}
+			}
+			return model.GroupItem{}, false, true
+		}
+		return model.GroupItem{}, false, false
+	}
+
+	overflowMode := group.RelayConfig.EffectiveConcurrencyOverflowMode()
+	noSwitch := opts.statefulNoSwitch || !opts.overflowAllowed || overflowMode == model.ConcurrencyOverflowWaitOnly
 
 	routeMu.Lock()
 	defer routeMu.Unlock()
@@ -152,44 +296,39 @@ func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
 	// 探索错记到这一轮头上(同分组的并发请求也会各自覆盖它, 故它只用于解释, 不参与决策)。
 	route.exploreItemID = 0
 
+	primaryConcurrencyBlocked := false
 	// 亲和期内沿用当前成员, 不提前探测已恢复的高优先级成员。
 	if group.AutoRequestCosts == nil && group.RequestRoutingPreference == "" && route.CurrentItemID != 0 && route.AffinityUntil > now {
 		current := itemOf(group, route.CurrentItemID)
 		_, cooling := route.Cooldowns[current.ID]
-		// 亲和快捷路径同样要过并发与策略配额检查: 否则亲和期内的成员会绕过限流,
-		// 把本已占满的并发额度继续往上叠(既有缺陷, 本次一并修正)。
-		if current.Available && !cooling && route.ProbeItemID != current.ID &&
-			!upstreamItemLimited(current) && !upstreamItemBlockedByPolicy(current) {
-			return current
+		if current.ID != 0 && current.Available && !cooling && route.ProbeItemID != current.ID {
+			if upstreamItemBlockedByPolicy(current) {
+				primaryConcurrencyBlocked = true
+				if noSwitch {
+					return model.GroupItem{}, false, true
+				}
+			} else if !upstreamItemLimited(current) {
+				return current, false, false
+			}
 		}
 	}
 
 	// 按优先级扫描: 未冷却成员进入候选; 冷却已到期的成员同样回池, 额外登记首个为探测候选。
-	// 到期成员必须回池: 冷却条目只在探测成功或成员被移除时才删除, 若把到期成员一律挡在候选外、
-	// 又只对"优先级压过全部健康成员"者放行探测, 那么优先级低的成员一次失败后就再也拿不到流量 ——
-	// 冷却早已到期却永久饿死, 价格优先/综合评分等策略随之失效(最便宜的成员被永久踢出局)。
 	candidates := make([]model.GroupItem, 0, len(group.Items))
 	var probeCandidate *model.GroupItem
 	bestHealthyPriority, hasHealthy := 0, false
+	bestBlockedPriority, anyPolicyBlocked := 0, false
 	for i := range group.Items {
 		item := &group.Items[i]
 		if !item.Available {
 			continue
 		}
-		// 并发占满与策略配额(RPM/TPM)触顶必须直接出局: 这两类的恢复与上游无关,
-		// 探测只会多打一次上游却不改变它们的状态。只有上游 429 值得占探测名额。
 		if upstreamItemBlockedByPolicy(*item) {
+			if !anyPolicyBlocked || item.Priority < bestBlockedPriority {
+				bestBlockedPriority, anyPolicyBlocked = item.Priority, true
+			}
 			continue
 		}
-		// 上游 429 触顶的成员与冷却成员同样**只做探测**, 不能直接出局。
-		//
-		// 早先这里是 `upstreamItemLimited -> continue`, 把触顶成员整个 60 秒窗口踢出选路。
-		// 线上代价: 订阅渠道只有一个账号时, 一次瞬时 429 就让整组在窗口内没有任何候选,
-		// 请求在几毫秒内被网关拒绝(实测 duration 2~3ms), 连一次上游探测都没有 ——
-		// 而上游往往几秒后就恢复了, 网关却要空等到窗口重置。
-		//
-		// 改法是把它并进冷却的探测语义: 触顶成员仍只占一个探测名额, 由该请求去试上游;
-		// 试通即证明限流已解除, 试不通也只消耗那个名额, 不会把正常流量放给确实受限的成员。
 		limited := upstreamItemLimited(*item)
 		deadline, cooling := route.Cooldowns[item.ID]
 		if !limited && cooling && deadline > now {
@@ -199,17 +338,14 @@ func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
 			if probeCandidate == nil {
 				probeCandidate = item
 			}
-			// A recovered/limited member is probe-only while another probe is in flight.
-			// Keeping it in candidates would let score/price selection release
-			// normal traffic before the probe has established recovery.
 			if route.ProbeItemID != 0 {
 				continue
 			}
 		} else {
-			if len(preferred) > 0 && item.ID == preferred[0] {
+			if opts.preferredItemID != 0 && item.ID == opts.preferredItemID {
 				route.CurrentItemID = item.ID
 				publishRouteLocked(route)
-				return *item
+				return *item, false, false
 			}
 			if !hasHealthy || item.Priority < bestHealthyPriority {
 				bestHealthyPriority, hasHealthy = item.Priority, true
@@ -218,37 +354,46 @@ func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
 		candidates = append(candidates, *item)
 	}
 
-	// 冷却到期的成员优先级高于全部健康候选时先放一个探测请求(与故障转移原语义一致);
-	// 全组都在恢复时也只放一个探测, 避免永久等待; 占用期间到期成员不进入正常候选池。
+	// When switching is disallowed (wait_only / stateful continuation / wait_then_switch
+	// within grace window) and the top-priority candidate is blocked by concurrency,
+	// return empty so the caller waits for the primary channel to free a slot.
+	if noSwitch && anyPolicyBlocked && (!hasHealthy || bestBlockedPriority < bestHealthyPriority) {
+		return model.GroupItem{}, false, true
+	}
+
+	// 冷却到期的成员优先级高于全部健康候选时先放一个探测请求;
+	// 全组都在恢复时也只放一个探测, 避免永久等待。
 	if probeCandidate != nil && route.ProbeItemID == 0 &&
 		(!hasHealthy || probeCandidate.Priority < bestHealthyPriority) {
 		route.ProbeItemID = probeCandidate.ID
 		publishRouteLocked(route)
-		return *probeCandidate
+		return *probeCandidate, false, false
 	}
 
 	if len(candidates) == 0 {
-		return model.GroupItem{}
+		return model.GroupItem{}, false, anyPolicyBlocked || primaryConcurrencyBlocked
 	}
 
 	chosen := selectGroupItem(group, candidates)
-	// Strategy-selected recovery traffic must reserve the same single probe slot.
 	if _, recovering := route.Cooldowns[chosen.ID]; recovering {
 		route.ProbeItemID = chosen.ID
 		publishRouteLocked(route)
-		return chosen
+		return chosen, false, false
 	}
-	// 冷启动探索: 按实测成绩择优的模式下, 没有观测的成员会被评分结构性排除在外
-	// (延迟与成功率只能取中性值), 永远拿不到第一批样本; 这里按固定节奏把一小部分请求
-	// 定向给这样的成员, 让它先攒够样本, 之后回到正常评分竞争(详见 explore.go)。
-	if group.AutoRequestCosts == nil {
+	overflowSpill := primaryConcurrencyBlocked || (anyPolicyBlocked && chosen.Priority > bestBlockedPriority)
+	if group.AutoRequestCosts == nil && !overflowSpill {
 		if explore, ok := coldStartExplore(group, candidates, chosen, route); ok {
 			chosen = explore
 		}
 	}
-	route.CurrentItemID = chosen.ID
-	publishRouteLocked(route)
-	return chosen
+	// Crucial overflow rule: transient concurrency spill MUST NOT hijack group
+	// affinity or overwrite CurrentItemID, so traffic snaps back as soon as the
+	// primary channel frees a slot.
+	if !overflowSpill {
+		route.CurrentItemID = chosen.ID
+		publishRouteLocked(route)
+	}
+	return chosen, overflowSpill, primaryConcurrencyBlocked || anyPolicyBlocked
 }
 
 // routeExplanation records observable constraints at selection time; admission
@@ -334,7 +479,7 @@ func selectGroupItem(group model.Group, candidates []model.GroupItem) model.Grou
 		}
 		return selectByScore(group, candidates)
 	case model.GroupModeRandom:
-		return candidates[rand.IntN(len(candidates))]
+		return pickHeadroomWeightedRandom(candidates)
 	default: // 故障转移及未知模式: 按优先级取第一个。
 		return candidates[0]
 	}
@@ -574,6 +719,8 @@ func selectByScore(group model.Group, candidates []model.GroupItem) model.GroupI
 		score *= reliabilityPenalty(rates[i], samples[i], floor)
 		// 观察期折减: 未转正渠道在同等条件下排在稳定渠道之后, 但仍可被选中以积累毕业样本。
 		score *= observationPenalty(item)
+		// 并发软水位折减: 渠道占用 >=80% 时线性小幅降分, 平滑分流避免打满惊群。
+		score *= concurrencyWatermarkPenalty(item)
 		if score > bestScore {
 			best, bestScore = item, score
 		}

@@ -402,6 +402,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		// 来回切换, 重试可能落到第三个上游, 日志也无法解释这次请求到底算不算灰度样本。
 		// 灰度成员一旦失败即在本请求内永久停用灰度, 避免冷却到期后又把同一请求送回刚失败的成员。
 		canaryHit, canaryDecided, canaryFailed, canaryWarned := false, false, false, false
+		statefulNoSwitch := isStatefulOrSignedContinuation(raw.Body, requestProtocol)
+		var overflowWaitDeadline time.Time
+		overflowWaitStarted := false
 		waiter := requestWait{queue: &waiting, group: group.ID}
 		defer waiter.leave()
 		stop := func(cause error, status int) {
@@ -415,6 +418,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					// 上游限流是按固定窗口(60 秒)计的: 告诉客户端 1 秒后重试, 只会让它在整个窗口里
 					// 反复撞墙, 每个请求都再吃一次 429。按真实窗口给出 Retry-After。
 					c.Header("Retry-After", strconv.Itoa(ratelimit.WindowSeconds()))
+					if allCandidatesConcurrencyBlocked(group) {
+						c.Header("X-Switchyard-Limit-Reason", "channel_concurrency")
+					}
 				}
 				response := inbound.TransformError(context.WithoutCancel(ctx), relayResponseError(cause, status))
 				c.Data(response.StatusCode, "application/json", response.Body)
@@ -815,10 +821,60 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					request.addRouteEvent("selection", "canary_unavailable")
 				}
 			}
+			overflowSpill := false
 			if !usingStandby && !canary {
-				item = pickGroupItem(group, preferredSessionItem)
+				overflowMode := group.RelayConfig.EffectiveConcurrencyOverflowMode()
+				overflowAllowed := true
+				if overflowMode == model.ConcurrencyOverflowWaitOnly || statefulNoSwitch {
+					overflowAllowed = false
+				} else if overflowMode == model.ConcurrencyOverflowWaitThenSwitch {
+					overflowAllowed = overflowWaitStarted && !time.Now().Before(overflowWaitDeadline)
+				}
+				var primaryBlocked bool
+				item, overflowSpill, primaryBlocked = pickGroupItemWithOverflow(group, pickOptions{
+					preferredItemID:  preferredSessionItem,
+					statefulNoSwitch: statefulNoSwitch,
+					overflowAllowed:  overflowAllowed,
+				})
+				if item.ID == 0 && primaryBlocked && overflowMode == model.ConcurrencyOverflowWaitThenSwitch && !statefulNoSwitch {
+					if !overflowWaitStarted {
+						overflowWaitStarted = true
+						overflowWaitDeadline = time.Now().Add(group.RelayConfig.EffectiveConcurrencyOverflowWait())
+					}
+					for time.Now().Before(overflowWaitDeadline) {
+						timer := time.NewTimer(50 * time.Millisecond)
+						select {
+						case <-ctx.Done():
+							timer.Stop()
+							stop(ctx.Err(), http.StatusGatewayTimeout)
+							return
+						case <-timer.C:
+						}
+						item, overflowSpill, _ = pickGroupItemWithOverflow(group, pickOptions{
+							preferredItemID:  preferredSessionItem,
+							statefulNoSwitch: statefulNoSwitch,
+							overflowAllowed:  false,
+						})
+						if item.ID != 0 {
+							break
+						}
+					}
+					if item.ID == 0 {
+						item, overflowSpill, _ = pickGroupItemWithOverflow(group, pickOptions{
+							preferredItemID:  preferredSessionItem,
+							statefulNoSwitch: statefulNoSwitch,
+							overflowAllowed:  true,
+						})
+					}
+				}
 				if item.ID == 0 && standbyEligible() {
 					item, usingStandby = standbyItem, true
+				} else if item.ID == 0 && !statefulNoSwitch &&
+					group.RelayConfig.AllowsConcurrencyOverflowStandby() &&
+					allCandidatesConcurrencyBlocked(group) &&
+					standby.eligibleForConcurrencyOverflow(fullGroup, standbyItem, requestProtocol, raw.Body, estIn, estOut, autoMode == "active" || lockedActive) {
+					item, usingStandby, overflowSpill = standbyItem, true, true
+					request.addRouteEvent("overflow", "standby_concurrency_overflow")
 				}
 			}
 			if usingStandby {
@@ -827,6 +883,10 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				group = fullGroup
 			}
 			decision := routeExplanation(group, item, canary)
+			if overflowSpill && !usingStandby {
+				decision.Reason = "concurrency_overflow"
+				request.addRouteEvent("overflow", "channel_concurrency")
+			}
 			if usingStandby {
 				decision.Reason = "standby_selected"
 				if observed {

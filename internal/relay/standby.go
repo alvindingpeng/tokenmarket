@@ -45,7 +45,24 @@ func (s *standbyRetry) record(item model.GroupItem, class ErrorClass, err error,
 }
 
 func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protocol model.Protocol, body []byte, input, output int64, active bool) bool {
-	if s.lastError == nil || item.ID == 0 || !item.Available || s.failed.excludes(item) ||
+	if s.lastError == nil {
+		return false
+	}
+	return s.eligibleCommon(group, item, protocol, body, input, output, active)
+}
+
+// eligibleForConcurrencyOverflow checks whether the standby member can safely
+// absorb overflow traffic when all primary candidates hit max_concurrency,
+// without requiring a prior upstream error.
+func (s *standbyRetry) eligibleForConcurrencyOverflow(group model.Group, item model.GroupItem, protocol model.Protocol, body []byte, input, output int64, active bool) bool {
+	if isStatefulOrSignedContinuation(body, protocol) {
+		return false
+	}
+	return s.eligibleCommon(group, item, protocol, body, input, output, active)
+}
+
+func (s *standbyRetry) eligibleCommon(group model.Group, item model.GroupItem, protocol model.Protocol, body []byte, input, output int64, active bool) bool {
+	if item.ID == 0 || !item.Available || s.failed.excludes(item) ||
 		upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item) || item.Protocols&protocol == 0 {
 		return false
 	}
@@ -83,6 +100,12 @@ func (s *standbyRetry) eligible(group model.Group, item model.GroupItem, protoco
 		return !exceeded
 	}
 	return reason == ""
+}
+
+// isStatefulOrSignedContinuation reports whether a request contains upstream-bound
+// state or signed reasoning blocks that cannot safely switch to a different channel.
+func isStatefulOrSignedContinuation(body []byte, protocol model.Protocol) bool {
+	return !canReplayWithAnotherKey(body, protocol)
 }
 
 func isStatefulResponsesRequest(body []byte, protocol model.Protocol) bool {

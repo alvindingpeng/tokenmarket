@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 分组选择上游成员的模式。
@@ -143,10 +144,59 @@ type GroupRelayConfig struct {
 	StandbyGrantID       int `json:"standby_grant_id,omitempty" binding:"omitempty,min=0"`
 	StandbyAfterFailures int `json:"standby_after_failures,omitempty" binding:"omitempty,min=1,max=10"`
 
+	// 并发溢出策略: 当高优或全部常规候选因 max_concurrency 触顶时如何衔接现有路由。
+	// 空串按 "switch"(立即溢出切换) 生效; 不会触发失败计数、降分或冷却。
+	ConcurrencyOverflowMode    string `json:"concurrency_overflow_mode,omitempty" binding:"omitempty,oneof=switch wait_then_switch wait_only"`
+	ConcurrencyOverflowWaitMs  int    `json:"concurrency_overflow_wait_ms,omitempty" binding:"omitempty,min=0,max=10000"`
+	ConcurrencyOverflowStandby *bool  `json:"concurrency_overflow_standby,omitempty"`
+
 	CanaryItemID     int   `json:"canary_item_id" binding:"omitempty,min=0"`         // 灰度成员的分组成员 ID; 0 表示关闭灰度。
 	CanaryPercent    int   `json:"canary_percent" binding:"omitempty,min=0,max=100"` // 命中灰度的流量百分比, 0-100。
 	CanaryUserIDs    []int `json:"canary_user_ids"`                                  // 显式灰度用户 ID 列表; 非空时这些用户恒定走灰度, 优先于比例。
 	CanaryPerRequest bool  `json:"canary_per_request"`                               // 假=按 API Key 指纹粘性分桶(同一 Key 结果稳定), 真=每请求重新抽样。
+}
+
+// 并发溢出模式常量。
+const (
+	ConcurrencyOverflowSwitch         = "switch"           // 立即溢出切换到未满载的渠道模型(默认)。
+	ConcurrencyOverflowWaitThenSwitch = "wait_then_switch" // 短等主渠道释放槽位, 超时仍满则溢出切换。
+	ConcurrencyOverflowWaitOnly       = "wait_only"        // 不跨渠道切换, 仅排队或返回 429。
+)
+
+// IsValidConcurrencyOverflowMode 判定并发溢出模式是否受支持。
+func IsValidConcurrencyOverflowMode(mode string) bool {
+	switch mode {
+	case ConcurrencyOverflowSwitch, ConcurrencyOverflowWaitThenSwitch, ConcurrencyOverflowWaitOnly:
+		return true
+	}
+	return false
+}
+
+// EffectiveConcurrencyOverflowMode 返回运行时生效的并发溢出模式(空值默认 switch)。
+func (config GroupRelayConfig) EffectiveConcurrencyOverflowMode() string {
+	if IsValidConcurrencyOverflowMode(config.ConcurrencyOverflowMode) {
+		return config.ConcurrencyOverflowMode
+	}
+	return ConcurrencyOverflowSwitch
+}
+
+// EffectiveConcurrencyOverflowWait 返回 wait_then_switch 模式下的主渠道短等时长。
+func (config GroupRelayConfig) EffectiveConcurrencyOverflowWait() time.Duration {
+	if config.EffectiveConcurrencyOverflowMode() != ConcurrencyOverflowWaitThenSwitch {
+		return 0
+	}
+	if config.ConcurrencyOverflowWaitMs <= 0 {
+		return 1500 * time.Millisecond
+	}
+	return time.Duration(min(config.ConcurrencyOverflowWaitMs, 10000)) * time.Millisecond
+}
+
+// AllowsConcurrencyOverflowStandby 判定常规候选全部并发触顶时是否允许热备直接兜底。
+func (config GroupRelayConfig) AllowsConcurrencyOverflowStandby() bool {
+	if config.ConcurrencyOverflowStandby == nil {
+		return true
+	}
+	return *config.ConcurrencyOverflowStandby
 }
 
 // canaryBuckets 是粘性分桶的固定桶数: 比例按桶划分, 分桶键只依赖请求身份, 故同一 Key 反复命中同一结果。
@@ -316,6 +366,10 @@ func NormalizeGroupRelayConfigForMode(config *GroupRelayConfig, mode GroupMode) 
 	} else {
 		config.StandbyAfterFailures = clampPositive(config.StandbyAfterFailures, 2, 10)
 	}
+	if config.ConcurrencyOverflowMode != "" && !IsValidConcurrencyOverflowMode(config.ConcurrencyOverflowMode) {
+		config.ConcurrencyOverflowMode = ""
+	}
+	config.ConcurrencyOverflowWaitMs = min(max(config.ConcurrencyOverflowWaitMs, 0), 10000)
 	config.CanaryItemID = max(config.CanaryItemID, 0)
 	config.CanaryPercent = min(max(config.CanaryPercent, 0), 100)
 	config.AutoMinTaskScore = min(max(config.AutoMinTaskScore, 0), 100)

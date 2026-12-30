@@ -116,6 +116,9 @@ function applyModeDefaults(mode: GroupMode, current: GroupRelayConfig): GroupRel
         ...preserveCanary(modeRelayConfig(mode), current),
         standby_grant_id: current.standby_grant_id,
         standby_after_failures: current.standby_after_failures,
+        concurrency_overflow_mode: current.concurrency_overflow_mode,
+        concurrency_overflow_wait_ms: current.concurrency_overflow_wait_ms,
+        concurrency_overflow_standby: current.concurrency_overflow_standby,
     };
 }
 
@@ -1355,6 +1358,69 @@ export function GroupEditor({
                                     </div>
                                 </section>
                             )}
+                            <section className="mt-4 space-y-3 rounded-xl border border-border/50 bg-muted/20 p-3">
+                                <div>
+                                    <h4 className="text-sm font-semibold">{t('form.overflowTitle')}</h4>
+                                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('form.overflowHint')}</p>
+                                </div>
+                                <div className="grid grid-cols-1 gap-3 @min-[36rem]/field-group:grid-cols-2">
+                                    <Field>
+                                        <FieldLabel htmlFor="group-overflow-mode">{t('form.overflowMode')}</FieldLabel>
+                                        <Select
+                                            value={relayConfig.concurrency_overflow_mode || 'switch'}
+                                            onValueChange={(value) => setRelayConfig((prev) => ({
+                                                ...prev,
+                                                concurrency_overflow_mode: value as 'switch' | 'wait_then_switch' | 'wait_only',
+                                            }))}
+                                        >
+                                            <SelectTrigger id="group-overflow-mode" className="rounded-xl">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="switch">{t('form.overflowModeSwitch')}</SelectItem>
+                                                <SelectItem value="wait_then_switch">{t('form.overflowModeWaitThenSwitch')}</SelectItem>
+                                                <SelectItem value="wait_only">{t('form.overflowModeWaitOnly')}</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </Field>
+                                    {(relayConfig.concurrency_overflow_mode === 'wait_then_switch') && (
+                                        <Field>
+                                            <FieldLabel htmlFor="group-overflow-wait-ms">
+                                                {t('form.overflowWaitMs')}
+                                                <FieldHelp text={t('form.overflowWaitMsHint')} />
+                                            </FieldLabel>
+                                            <Input
+                                                id="group-overflow-wait-ms"
+                                                type="number"
+                                                min={100}
+                                                max={10000}
+                                                step={100}
+                                                value={relayConfig.concurrency_overflow_wait_ms || 1500}
+                                                onChange={(event) => setRelayConfig((prev) => ({
+                                                    ...prev,
+                                                    concurrency_overflow_wait_ms: Math.min(10000, Math.max(0, Math.trunc(Number(event.target.value) || 0))),
+                                                }))}
+                                                className="rounded-xl tabular-nums"
+                                            />
+                                        </Field>
+                                    )}
+                                </div>
+                                {mode !== 'manual' && (
+                                    <label className="flex items-start justify-between gap-3 cursor-pointer">
+                                        <div className="space-y-0.5">
+                                            <span className="text-xs font-medium">{t('form.overflowStandby')}</span>
+                                            <p className="text-[11px] text-muted-foreground">{t('form.overflowStandbyHint')}</p>
+                                        </div>
+                                        <Switch
+                                            checked={relayConfig.concurrency_overflow_standby !== false}
+                                            onCheckedChange={(checked) => setRelayConfig((prev) => ({
+                                                ...prev,
+                                                concurrency_overflow_standby: checked,
+                                            }))}
+                                        />
+                                    </label>
+                                )}
+                            </section>
                         </TabsContent>
                     </Tabs>
                 </FieldGroup>
