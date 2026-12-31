@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
-import { Copy, ExternalLink, Link2, PackageCheck, RefreshCw, Wand2 } from 'lucide-react';
+import { Coins, Copy, ExternalLink, Link2, PackageCheck, RefreshCw, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useChannelStats, type ChannelStatsFormatted, accountList, type AccountListEntry } from '@/api/channel';
 import {
@@ -19,12 +19,14 @@ import { useModelList } from '@/api/model';
 import { accountStateOfAccount, type AccountState } from '@/components/modules/channel/accountState';
 import { useSettingList } from '@/api/setting';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { formatPlainMoney } from '@/lib/money';
 import { markupOf, userPriceInLedger, fxRateIsStale } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
+import { MIN_LISTING_PRICE_TEXT, applyMinPriceToListings } from './minPrice';
 import {
     MorphingDialog,
     MorphingDialogTrigger,
@@ -66,6 +68,7 @@ function ListingRows({ channelID }: { channelID: number }) {
     const [draft, setDraft] = useState<ChannelModelListing[] | null>(null);
     const [keyword, setKeyword] = useState('');
     const [filter, setFilter] = useState<'all' | 'listed' | 'unlisted' | 'unpriced'>('all');
+    const [selectedNames, setSelectedNames] = useState<Set<string>>(() => new Set());
     const rows: ChannelModelListing[] = draft ?? data ?? EMPTY_LISTINGS;
     // 用户价按「原币 → 账面 USD 折算后再上浮」显示, 与后端计费/账单同一口径。
     // 缺牌价时显示 — 而不是回退 1: 那会把 CNY 报价当美元, 差出约 7 倍。
@@ -185,6 +188,47 @@ function ListingRows({ channelID }: { channelID: number }) {
         toast.success(t('toast.fillDone', { count }));
     };
 
+    const visibleSelectedCount = useMemo(
+        () => visible.filter((row) => selectedNames.has(row.name)).length,
+        [visible, selectedNames],
+    );
+    const allVisibleSelected = visible.length > 0 && visibleSelectedCount === visible.length;
+    const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
+
+    const toggleRowSelect = (name: string, checked: boolean) => {
+        setSelectedNames((prev) => {
+            const next = new Set(prev);
+            if (checked) next.add(name);
+            else next.delete(name);
+            return next;
+        });
+    };
+
+    const toggleAllVisible = (checked: boolean) => {
+        setSelectedNames((prev) => {
+            const next = new Set(prev);
+            for (const row of visible) {
+                if (checked) next.add(row.name);
+                else next.delete(row.name);
+            }
+            return next;
+        });
+    };
+
+    const selectUnpricedVisible = () => {
+        setSelectedNames(new Set(visible.filter(isUnpriced).map((row) => row.name)));
+    };
+
+    const clearSelection = () => setSelectedNames(new Set());
+
+    const fillSelectedMinPrice = () => {
+        if (selectedNames.size === 0) return;
+        const { next, count } = applyMinPriceToListings(rows, selectedNames);
+        if (count === 0) return;
+        setDraft(next);
+        toast.success(t('toast.minPriceDone', { count, price: MIN_LISTING_PRICE_TEXT }));
+    };
+
     const handleSave = () => {
         updateListings.mutate(
             { id: channelID, listings: rows },
@@ -192,6 +236,7 @@ function ListingRows({ channelID }: { channelID: number }) {
                 onSuccess: () => {
                     toast.success(t('toast.saved'));
                     setDraft(null);
+                    setSelectedNames(new Set());
                 },
                 onError: (error) => toast.error(error.message),
             }
@@ -239,6 +284,7 @@ function ListingRows({ channelID }: { channelID: number }) {
                     // 落库后草稿里的旧价已经过时, 清空以改用服务端重取的结果, 避免误存回旧价。
                     setDraft(null);
                     setPreview(null);
+                    setSelectedNames(new Set());
                 },
                 onError: (error) => toast.error(error.message),
             }
@@ -317,10 +363,49 @@ function ListingRows({ channelID }: { channelID: number }) {
                     {preview.skipped > 0 && <p className="mt-1 text-muted-foreground">{t('reprice.skippedHint')}</p>}
                 </div>
             )}
-            {/* 列数多(上架勾选+模型名+四价+用户价+参考价), 容器窄于 40rem 时整体横向滚动而不是被裁掉后半段; 表头与行共享最小宽度, 滚动对齐一致。 */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/25 px-2.5 py-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                        {t('batch.selectedCount', { count: selectedNames.size })}
+                    </span>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg px-2 text-xs"
+                        onClick={() => toggleAllVisible(!allVisibleSelected)} disabled={visible.length === 0 || updateListings.isPending}>
+                        {t('batch.selectAll')}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg px-2 text-xs"
+                        onClick={selectUnpricedVisible} disabled={visible.length === 0 || updateListings.isPending}>
+                        {t('batch.selectUnpriced')}
+                    </Button>
+                    {selectedNames.size > 0 && (
+                        <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg px-2 text-xs text-muted-foreground"
+                            onClick={clearSelection} disabled={updateListings.isPending}>
+                            {t('batch.clear')}
+                        </Button>
+                    )}
+                </div>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 rounded-lg px-2.5 text-xs"
+                    onClick={fillSelectedMinPrice}
+                    disabled={selectedNames.size === 0 || updateListings.isPending}
+                    title={t('batch.fillMinHint', { price: MIN_LISTING_PRICE_TEXT })}
+                >
+                    <Coins className="size-3.5" />
+                    {t('batch.fillMin', { price: MIN_LISTING_PRICE_TEXT })}
+                </Button>
+            </div>
+            {/* 列数多(多选+上架勾选+模型名+四价+币种+用户价+参考价), 容器窄于 46rem 时整体横向滚动; 四价列宽 5.25rem 保证 0.000001 完整显示。 */}
             <div className="min-h-0 flex-1 overflow-auto overscroll-contain md:max-h-80 md:flex-none">
-            <div className="min-w-[40rem]">
-            <div className="grid grid-cols-[auto_1fr_repeat(4,minmax(0,4.5rem))_minmax(0,6.5rem)_4.5rem_auto] items-center gap-2 px-1 text-xs text-muted-foreground">
+            <div className="min-w-[46rem]">
+            <div className="grid grid-cols-[auto_auto_1fr_repeat(4,minmax(0,5.25rem))_minmax(0,6.5rem)_4.5rem_auto] items-center gap-2 px-1 text-xs text-muted-foreground">
+                <Checkbox
+                    checked={allVisibleSelected ? true : someVisibleSelected ? 'indeterminate' : false}
+                    onCheckedChange={(checked) => toggleAllVisible(checked === true)}
+                    disabled={visible.length === 0 || updateListings.isPending}
+                    aria-label={t('batch.selectAll')}
+                />
                 <span>{t('column.listed')}</span>
                 <span>{t('column.model')}</span>
                 <span>{t('column.input')}</span>
@@ -338,9 +423,17 @@ function ListingRows({ channelID }: { channelID: number }) {
                     // 视图是筛选后的子集, 而草稿是完整清单: 用名称回查真实下标, 避免筛选状态下改错行。
                     const index = rows.findIndex((item) => item.name === row.name);
                     const flagged = row.listed && isUnpriced(row);
+                    const selected = selectedNames.has(row.name);
                     return (
-                    <div key={row.name} className={cn('grid grid-cols-[auto_1fr_repeat(4,minmax(0,4.5rem))_minmax(0,6.5rem)_4.5rem_auto] items-center gap-2 rounded-xl px-1 py-1.5 hover:bg-muted/50',
+                    <div key={row.name} className={cn('grid grid-cols-[auto_auto_1fr_repeat(4,minmax(0,5.25rem))_minmax(0,6.5rem)_4.5rem_auto] items-center gap-2 rounded-xl px-1 py-1.5 hover:bg-muted/50',
+                        selected && !flagged && 'bg-primary/5',
                         flagged && 'bg-destructive/5')}>
+                        <Checkbox
+                            checked={selected}
+                            onCheckedChange={(checked) => toggleRowSelect(row.name, checked === true)}
+                            disabled={updateListings.isPending}
+                            aria-label={row.name}
+                        />
                         <Switch
                             checked={row.listed}
                             onCheckedChange={(checked) => mutateRow(index, { listed: checked === true })}

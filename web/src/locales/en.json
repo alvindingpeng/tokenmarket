@@ -2433,6 +2433,7 @@
         "saved": "Saved",
         "fillNoRef": "No reference price for this model",
         "fillNone": "No unpriced models to fill",
+        "minPriceDone": "Applied minimum price {price} to {count} models",
         "fillDone": "Filled {count} models"
       },
       "column": {
@@ -2463,6 +2464,14 @@
       "videoHint": "Video billing is a fixed price per video plus a duration price: cost = videos × per_video + seconds × per_second; a matched resolution tier overrides the per-second price and never the per-video price. Images are billed per image.",
       "fillAll": "Fill unpriced",
       "fillOne": "Fill reference price",
+      "batch": {
+        "selectedCount": "{count} selected",
+        "selectAll": "Select visible",
+        "selectUnpriced": "Select unpriced",
+        "clear": "Clear",
+        "fillMin": "Fill min ({price})",
+        "fillMinHint": "Fill the smallest positive value ({price}) matching the 6-decimal pricing standard for subscription or free API models."
+      },
       "filter": {
         "all": "All models",
         "listed": "Listed only",

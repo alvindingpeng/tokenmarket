@@ -2433,6 +2433,7 @@
         "saved": "已保存",
         "fillNoRef": "该模型没有参考价",
         "fillNone": "没有可填充的未定价模型",
+        "minPriceDone": "已将 {count} 个模型批量填入最小单价 {price}",
         "fillDone": "已填充 {count} 个模型"
       },
       "column": {
@@ -2463,6 +2464,14 @@
       "videoHint": "生视频按每条固定价 + 时长价计费: 费用 = 条数 × 每条价 + 秒数 × 每秒价; resolution 命中档位时覆盖每秒价, 每条价与分辨率无关。生图则按张计费。",
       "fillAll": "填充未定价项",
       "fillOne": "填入参考价",
+      "batch": {
+        "selectedCount": "已选 {count} 项",
+        "selectAll": "全选当前",
+        "selectUnpriced": "仅选未定价",
+        "clear": "清空选择",
+        "fillMin": "批量填最小值 ({price})",
+        "fillMinHint": "按当前定价栏 6 位小数标准填入最小正数单价 {price}，适合订阅或免费 API 模型通过上架非零校验。"
+      },
       "refHint": "参考价来自全局价格表(models.dev 自动同步、管理员维护),仅供快速预填,保存前请按你的供货协议调整。",
       "filter": {
         "all": "全部模型",
