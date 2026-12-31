@@ -2000,7 +2000,8 @@
             "brokenKeysDetail": "憑證熔斷中：{keys}",
             "brokenModelsDetail": "{count} 個模型處於熔斷冷卻",
             "resetAllBreakers": "重設熔斷",
-            "breakerResetSuccess": "熔斷狀態已重設"
+            "breakerResetSuccess": "熔斷狀態已重設",
+            "searchModels": "搜尋模型名稱..."
         },
         "form": {
             "stepPreset": "開始",

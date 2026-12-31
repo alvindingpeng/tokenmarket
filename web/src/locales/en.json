@@ -2000,7 +2000,8 @@
             "brokenKeysDetail": "Keys in circuit breaker: {keys}",
             "brokenModelsDetail": "{count} models in circuit breaker",
             "resetAllBreakers": "Reset Breaker",
-            "breakerResetSuccess": "Circuit breaker reset"
+            "breakerResetSuccess": "Circuit breaker reset",
+            "searchModels": "Search model name..."
         },
         "form": {
             "stepPreset": "Start",

@@ -213,7 +213,7 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
             </nav>
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
-                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-1">
+                <div className={step === 'grants' ? 'flex-1 min-h-0 flex flex-col overflow-hidden p-1' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain p-1'}>
                     {step === 'preset' && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {CHANNEL_PRESETS.map((preset) => (

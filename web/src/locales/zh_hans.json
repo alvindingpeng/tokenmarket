@@ -2000,7 +2000,8 @@
             "brokenKeysDetail": "凭据熔断中：{keys}",
             "brokenModelsDetail": "{count} 个模型处于熔断冷却",
             "resetAllBreakers": "重置熔断",
-            "breakerResetSuccess": "熔断状态已重置"
+            "breakerResetSuccess": "熔断状态已重置",
+            "searchModels": "搜索模型名称..."
         },
         "form": {
             "stepPreset": "开始",

@@ -13,6 +13,7 @@ import {
     MessageSquare,
     Pencil,
     RotateCcw,
+    Search,
     Share2,
     Trash2,
     X,
@@ -33,6 +34,7 @@ import { type StatsMetricsFormatted } from '@/api/stats';
 import { formatTime } from '@/lib/utils';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/api/user';
 import { EgressHealth } from './EgressHealth';
 import { ChannelProfitPanel } from './Profit';
@@ -244,6 +246,7 @@ export function ChannelStats({ channel, onEdit }: {
     const deleteChannel = useDeleteChannel();
     const resetBreaker = useResetChannelBreaker();
     const [modelSort, setModelSort] = useState<ModelSortKey>('cost');
+    const [modelQuery, setModelQuery] = useState('');
     // 隐藏渠道名称, 分享图也跟随此状态
     const [isNameHidden, setIsNameHidden] = useState(false);
     // 删除需二次确认, 确认态下换成取消与确认两个键
@@ -348,6 +351,12 @@ export function ChannelStats({ channel, onEdit }: {
             .map((item) => ({ ...item, share: total > 0 ? (item.weight / total) * 100 : 0 }));
     }, [channel.models, modelSort]);
 
+    const visibleModels = useMemo(() => {
+        const kw = modelQuery.trim().toLowerCase();
+        if (!kw) return modelStats;
+        return modelStats.filter((item) => item.name.toLowerCase().includes(kw));
+    }, [modelStats, modelQuery]);
+
     const sortOptions: { key: ModelSortKey; label: string }[] = [
         { key: 'cost', label: t('sortByCost') },
         { key: 'count', label: t('sortByCount') },
@@ -413,7 +422,7 @@ export function ChannelStats({ channel, onEdit }: {
                     <ChannelProfitPanel channelId={channel.channel_id} />
                 </div>
             )}
-            <div className="grid flex-1 gap-4 @2xl/stats:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
+            <div className="mb-4 grid flex-1 gap-4 @2xl/stats:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
                 {/* 左列: 渠道汇总 */}
                 <section className="flex min-h-0 flex-col gap-2">
                     {/* min-h-7 由最高的子元素(size-7 图标按钮)决定, 不锁死上限;
@@ -556,7 +565,7 @@ export function ChannelStats({ channel, onEdit }: {
                     <EgressHealth channelId={channel.channel_id} />
                 </section>
 
-                {/* 右列: 模型统计, 仅列出当前维度下的前五名 */}
+                {/* 右列: 模型统计，展示完整清单并支持搜索与内部滚动查看 */}
                 <section className="flex min-h-0 flex-col gap-2">
                     {/* 与左列表头取同一下限, 两列的卡片顶边才对齐。 */}
                     <div className="flex min-h-6 items-center justify-between gap-2">
@@ -583,16 +592,25 @@ export function ChannelStats({ channel, onEdit }: {
                         </div>
                     </div>
 
-                    {/* 宽屏下五项等分右列剩余高度, 与左列同为 grid 等分; 窄屏按内容取高。
-                        行数固定为 5 而不是随模型数变化: 不足 5 个时行高仍按五等分, 两列的卡片高度才一致;
-                        超出的模型不显示, 这里是排行摘要而非完整列表。 */}
-                    {modelStats.length === 0 ? (
+                    {channel.models.length > 5 && (
+                        <div data-share-exclude className="relative shrink-0">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                value={modelQuery}
+                                onChange={(e) => setModelQuery(e.target.value)}
+                                placeholder={t('searchModels')}
+                                className="h-8 rounded-xl pl-8 text-xs"
+                            />
+                        </div>
+                    )}
+
+                    {visibleModels.length === 0 ? (
                         <div className="flex items-center justify-center rounded-2xl border bg-card p-6 text-center text-xs text-muted-foreground @2xl/stats:flex-1">
                             {t('noModels')}
                         </div>
                     ) : (
-                        <ul className="grid gap-2 @2xl/stats:flex-1 @2xl/stats:grid-rows-5">
-                            {modelStats.slice(0, 5).map((model) => (
+                        <ul className="flex flex-col gap-2 overflow-y-auto overscroll-contain max-h-[26rem] @2xl/stats:max-h-[30rem] pr-1">
+                            {visibleModels.map((model) => (
                                 <li
                                     key={model.id}
                                     className="grid gap-2 rounded-2xl border bg-card p-3 @md/stats:grid-cols-[minmax(0,1fr)_auto] @md/stats:items-center @md/stats:gap-4"
