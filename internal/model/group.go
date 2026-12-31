@@ -154,6 +154,11 @@ type GroupRelayConfig struct {
 	CanaryPercent    int   `json:"canary_percent" binding:"omitempty,min=0,max=100"` // 命中灰度的流量百分比, 0-100。
 	CanaryUserIDs    []int `json:"canary_user_ids"`                                  // 显式灰度用户 ID 列表; 非空时这些用户恒定走灰度, 优先于比例。
 	CanaryPerRequest bool  `json:"canary_per_request"`                               // 假=按 API Key 指纹粘性分桶(同一 Key 结果稳定), 真=每请求重新抽样。
+
+	// 渠道分组联动(Phase 2): 自动同步渠道分组内匹配的模型，及优先路由主分组(耗尽/并发触顶时自动溢出到其他成员)。
+	AutoSyncChannelGroupIDs []int  `json:"auto_sync_channel_group_ids,omitempty"`
+	AutoSyncModelPattern    string `json:"auto_sync_model_pattern,omitempty" binding:"max=256"`
+	PrimaryChannelGroupIDs  []int  `json:"primary_channel_group_ids,omitempty"`
 }
 
 // 并发溢出模式常量。

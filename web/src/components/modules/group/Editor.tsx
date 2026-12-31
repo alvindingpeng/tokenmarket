@@ -4,6 +4,8 @@ import { useTranslations } from 'use-intl';
 import { toast } from 'sonner';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { Protocol, useChannelGrantList } from '@/api/channel';
+import { useChannelGroups } from '@/api/channel-group';
+import { toggleGroupID, matchesChannelGroupFilter, type ChannelGroupFilterValue } from '@/components/modules/channel/groupFilter';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -16,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { getModelIcon } from '@/lib/model-icons';
-import type { GroupMode, GroupRelayConfig, PriceMetric } from '@/api/group';
+import { useSyncGroupChannelGroups, type GroupMode, type GroupRelayConfig, type PriceMetric } from '@/api/group';
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
 import { autoAddMatches, memberKey, normalizeKey } from './utils';
@@ -119,6 +121,9 @@ function applyModeDefaults(mode: GroupMode, current: GroupRelayConfig): GroupRel
         concurrency_overflow_mode: current.concurrency_overflow_mode,
         concurrency_overflow_wait_ms: current.concurrency_overflow_wait_ms,
         concurrency_overflow_standby: current.concurrency_overflow_standby,
+        auto_sync_channel_group_ids: current.auto_sync_channel_group_ids,
+        auto_sync_model_pattern: current.auto_sync_model_pattern,
+        primary_channel_group_ids: current.primary_channel_group_ids,
     };
 }
 
@@ -171,6 +176,8 @@ function ModelPickerSection({
 }) {
     const t = useTranslations('group');
     const setSearchKeyword = onSearchChange;
+    const { data: channelGroups = [] } = useChannelGroups();
+    const [cgFilter, setCgFilter] = useState<ChannelGroupFilterValue>('all');
 
     const selectedKeys = useMemo(() => new Set(selectedMembers.map(memberKey)), [selectedMembers]);
     const normalizedSearch = searchKeyword.trim().toLowerCase();
@@ -181,13 +188,15 @@ function ModelPickerSection({
         const byChannel = new Map<number, {
             id: number;
             name: string;
+            channel_group_ids?: number[];
             models: SelectedMember[];
             seenModelKeys: Set<string>;
         }>();
         grantMembers.forEach((mc) => {
+            if (!matchesChannelGroupFilter(mc.channel_group_ids, cgFilter)) return;
             let channel = byChannel.get(mc.channel_id);
             if (!channel) {
-                channel = { id: mc.channel_id, name: mc.channel_name, models: [], seenModelKeys: new Set() };
+                channel = { id: mc.channel_id, name: mc.channel_name, channel_group_ids: mc.channel_group_ids, models: [], seenModelKeys: new Set() };
                 byChannel.set(mc.channel_id, channel);
             }
             const mk = memberKey(mc);
@@ -197,7 +206,7 @@ function ModelPickerSection({
         });
 
         return Array.from(byChannel.values()).map(({ id, name, models }) => ({ id, name, models }));
-    }, [grantMembers]);
+    }, [grantMembers, cgFilter]);
 
     const filteredChannels = useMemo(() => {
         if (!normalizedSearch) return channels;
@@ -246,6 +255,55 @@ function ModelPickerSection({
                     <span>{t('form.autoAdd')}</span>
                 </button>
             </div>
+            {channelGroups.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 border-b border-border/30 bg-muted/30 px-2.5 py-1.5">
+                    <button
+                        type="button"
+                        onClick={() => setCgFilter('all')}
+                        className={cn(
+                            'rounded-full border px-2 py-0.5 text-[10px] transition-colors',
+                            cgFilter === 'all'
+                                ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                : 'border-border/70 text-muted-foreground hover:text-foreground'
+                        )}
+                    >
+                        {t('form.channelGroupAll')}
+                    </button>
+                    {channelGroups.map((cg) => (
+                        <button
+                            key={cg.id}
+                            type="button"
+                            onClick={() => setCgFilter(cg.id)}
+                            className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] transition-colors',
+                                cgFilter === cg.id
+                                    ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                    : 'border-border/70 text-muted-foreground hover:text-foreground'
+                            )}
+                        >
+                            <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: cg.color || '#3b82f6' }} />
+                            {cg.name}
+                        </button>
+                    ))}
+                    {typeof cgFilter === 'number' && filteredChannels.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                filteredChannels.forEach((ch) => {
+                                    ch.models.forEach((m) => {
+                                        if (!selectedKeys.has(memberKey(m))) {
+                                            onAdd(m);
+                                        }
+                                    });
+                                });
+                            }}
+                            className="ml-auto rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 transition-colors"
+                        >
+                            {t('form.addAllInChannelGroup')}
+                        </button>
+                    )}
+                </div>
+            )}
 
             <div className="flex-1 min-h-0 overflow-y-auto p-2">
                 <Accordion type="multiple" className="w-full space-y-2">
@@ -390,6 +448,7 @@ function SortSection({
 }
 
 export function GroupEditor({
+    groupId,
     initial,
     submitText,
     submittingText,
@@ -397,6 +456,7 @@ export function GroupEditor({
     onSubmit,
     onCancel,
 }: {
+    groupId?: number;
     initial?: {
         name?: string;
         mode?: GroupMode;
@@ -412,6 +472,8 @@ export function GroupEditor({
     const t = useTranslations('group');
     const modelMeta = useTranslations('model.card');
     const { data: grantCandidates = [] } = useChannelGrantList();
+    const { data: channelGroups = [] } = useChannelGroups();
+    const syncChannelGroups = useSyncGroupChannelGroups();
     const grantMembers = useMemo<SelectedMember[]>(() => grantCandidates.map((grant) => ({
         id: memberKey({ channel_grant_id: grant.id, channel_model_id: grant.channel_model_id }),
         channel_grant_id: grant.id,
@@ -419,6 +481,7 @@ export function GroupEditor({
         name: grant.model_name,
         enabled: grant.available,
         channel_id: grant.channel_id,
+        channel_group_ids: grant.channel_group_ids ?? [],
         channel_name: grant.channel_name,
         key_name: grant.key_name,
         key_count: grant.key_count,
@@ -1421,6 +1484,110 @@ export function GroupEditor({
                                     </label>
                                 )}
                             </section>
+
+                            {channelGroups.length > 0 && (
+                                <section className="rounded-xl border border-border/50 bg-muted/20 p-3 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div>
+                                            <h4 className="text-xs font-semibold text-foreground">{t('form.channelGroupLinkTitle')}</h4>
+                                            <p className="text-[11px] text-muted-foreground">{t('form.channelGroupLinkHint')}</p>
+                                        </div>
+                                        {groupId ? (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 rounded-lg px-2.5 text-xs shrink-0"
+                                                disabled={syncChannelGroups.isPending}
+                                                onClick={() =>
+                                                    syncChannelGroups.mutate(groupId, {
+                                                        onSuccess: (res) =>
+                                                            toast.success(t('form.syncChannelGroupsDone', { added: res.added })),
+                                                        onError: (err) => toast.error(err.message),
+                                                    })
+                                                }
+                                            >
+                                                {t('form.syncChannelGroupsNow')}
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <span className="text-[11px] font-medium text-muted-foreground">{t('form.autoSyncChannelGroups')}</span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {channelGroups.map((cg) => {
+                                                const ids = relayConfig.auto_sync_channel_group_ids ?? [];
+                                                const active = ids.includes(cg.id);
+                                                return (
+                                                    <button
+                                                        key={`sync-${cg.id}`}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setRelayConfig((prev) => ({
+                                                                ...prev,
+                                                                auto_sync_channel_group_ids: toggleGroupID(prev.auto_sync_channel_group_ids ?? [], cg.id),
+                                                            }))
+                                                        }
+                                                        className={cn(
+                                                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                            active
+                                                                ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                                                : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                        )}
+                                                    >
+                                                        <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: cg.color || '#3b82f6' }} />
+                                                        {cg.name}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <span className="text-[11px] font-medium text-muted-foreground">{t('form.autoSyncModelPattern')}</span>
+                                        <Input
+                                            value={relayConfig.auto_sync_model_pattern ?? ''}
+                                            onChange={(event) =>
+                                                setRelayConfig((prev) => ({
+                                                    ...prev,
+                                                    auto_sync_model_pattern: event.target.value,
+                                                }))
+                                            }
+                                            placeholder={groupName || '^claude-'}
+                                            className="h-8 rounded-lg text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <span className="text-[11px] font-medium text-muted-foreground">{t('form.primaryChannelGroups')}</span>
+                                        <p className="text-[11px] text-muted-foreground">{t('form.primaryChannelGroupsHint')}</p>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {channelGroups.map((cg) => {
+                                                const ids = relayConfig.primary_channel_group_ids ?? [];
+                                                const active = ids.includes(cg.id);
+                                                return (
+                                                    <button
+                                                        key={`primary-${cg.id}`}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setRelayConfig((prev) => ({
+                                                                ...prev,
+                                                                primary_channel_group_ids: toggleGroupID(prev.primary_channel_group_ids ?? [], cg.id),
+                                                            }))
+                                                        }
+                                                        className={cn(
+                                                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                            active
+                                                                ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium'
+                                                                : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                        )}
+                                                    >
+                                                        <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: cg.color || '#3b82f6' }} />
+                                                        {cg.name}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </section>
+                            )}
                         </TabsContent>
                     </Tabs>
                 </FieldGroup>

@@ -9,6 +9,7 @@ import { lazy, Suspense, useState } from 'react';
 import { motion } from 'motion/react';
 import { CheckCircle2, DollarSign, Layers, Loader2, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
+import type { ChannelGroup } from '@/api/channel-group';
 import { ReviewBadge } from './ReviewBadge';
 import { TrustBadge } from './QualityBadge';
 import { usePageActionsStore } from '@/components/common/PageActions';
@@ -24,7 +25,15 @@ const ChannelStats = lazy(() => import('./Stats').then((m) => ({ default: m.Chan
 const ChannelForm = lazy(() => import('./Form').then((m) => ({ default: m.ChannelForm })));
 
 // Card 展示单个渠道的概览; 名称, 启停与统计都在同一条统计查询里, 整份配置只在点开编辑时另取。
-export function Card({ channel }: { channel: ChannelStatsFormatted }) {
+export function Card({
+    channel,
+    channelGroups,
+    onSelectGroup,
+}: {
+    channel: ChannelStatsFormatted;
+    channelGroups?: ChannelGroup[];
+    onSelectGroup?: (groupId: number) => void;
+}) {
     const t = useTranslations('channel.card');
     // 布局是渠道页共享的视图选项, 直接取用而不由列表层层传入。
     const layout = usePageActionsStore((state) => state.layouts.channel || 'grid');
@@ -105,6 +114,31 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                     {/* 额度暂停只在这条渠道真的被暂停时出现; 列表卡片不放说明文字, 说明走 title 提示,
                         详情弹窗里才有整行解释。 */}
                     <ChannelPauseBadge channel={channel} />
+                    {channelGroups && (channel.channel_group_ids?.length ?? 0) > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                            {(channel.channel_group_ids ?? []).map((gid) => {
+                                const group = channelGroups.find((g) => g.id === gid);
+                                if (!group) return null;
+                                return (
+                                    <button
+                                        key={gid}
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onSelectGroup?.(gid);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
+                                    >
+                                        <span
+                                            className="size-1.5 rounded-full shrink-0"
+                                            style={{ backgroundColor: group.color || '#3b82f6' }}
+                                        />
+                                        {group.name}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                     {((channel.broken_key_names?.length ?? 0) > 0 || channel.models.some((m) => isBroken(m.disabledUntil))) && (
                         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive">
                             {(channel.broken_key_names?.length ?? 0) > 0 && (

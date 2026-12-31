@@ -41,8 +41,10 @@ type APIKey struct {
 	QuotaOutputTokens int64 `json:"quota_output_tokens" gorm:"default:0"` // 每日输出 token 配额。
 	QuotaResetHour    int   `json:"quota_reset_hour" gorm:"default:0"`    // 配额重置时刻(0-23), 默认 0 点。
 	// Phase 1: 精细化安全与限流控制
-	AllowedIPs          []string          `json:"allowed_ips,omitempty" gorm:"serializer:json"`   // IP/CIDR 白名单, 空表示不限。
-	ModelMapping        map[string]string `json:"model_mapping,omitempty" gorm:"serializer:json"` // 客户端模型名 -> 内部分组名。
+	AllowedIPs              []string          `json:"allowed_ips,omitempty" gorm:"serializer:json"`                // IP/CIDR 白名单, 空表示不限。
+	AllowedChannelGroupIDs  []int             `json:"allowed_channel_group_ids,omitempty" gorm:"serializer:json"`  // 允许路由的渠道分组白名单, 空表示不限。
+	ExcludedChannelGroupIDs []int             `json:"excluded_channel_group_ids,omitempty" gorm:"serializer:json"` // 排除路由的渠道分组黑名单, 空表示不排除。
+	ModelMapping            map[string]string `json:"model_mapping,omitempty" gorm:"serializer:json"`              // 客户端模型名 -> 内部分组名。
 	RPM                 int64             `json:"rpm,omitempty" gorm:"default:0"`                 // Key 级每分钟请求数限制, 0 不限。
 	TPM                 int64             `json:"tpm,omitempty" gorm:"default:0"`                 // Key 级每分钟 token 限制, 0 不限。
 	Concurrent          int64             `json:"concurrent,omitempty" gorm:"default:0"`          // Key 级并发请求上限, 0 不限。
@@ -135,8 +137,10 @@ type APIKeyUpdateRequest struct {
 	QuotaInputTokens  *int64             `json:"quota_input_tokens,omitempty"`
 	QuotaOutputTokens *int64             `json:"quota_output_tokens,omitempty"`
 	QuotaResetHour    *int               `json:"quota_reset_hour,omitempty"`
-	AllowedIPs        *[]string          `json:"allowed_ips,omitempty"`
-	ModelMapping      *map[string]string `json:"model_mapping,omitempty"`
+	AllowedIPs              *[]string          `json:"allowed_ips,omitempty"`
+	AllowedChannelGroupIDs  *[]int             `json:"allowed_channel_group_ids,omitempty"`
+	ExcludedChannelGroupIDs *[]int             `json:"excluded_channel_group_ids,omitempty"`
+	ModelMapping            *map[string]string `json:"model_mapping,omitempty"`
 	RPM               *int64             `json:"rpm,omitempty"`
 	TPM               *int64             `json:"tpm,omitempty"`
 	Concurrent        *int64             `json:"concurrent,omitempty"`

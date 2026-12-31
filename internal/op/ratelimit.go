@@ -330,6 +330,11 @@ func resolveEntityName(scopeType string, scopeID int) string {
 		if err := database.Select("name").First(&channel, scopeID).Error; err == nil {
 			return channel.Name
 		}
+	case model.RateScopeChannelGroup:
+		var cg model.ChannelGroup
+		if err := database.Select("name").First(&cg, scopeID).Error; err == nil {
+			return cg.Name
+		}
 	case model.RateScopeChannelKey:
 		var key model.ChannelKey
 		if err := database.Select("id").First(&key, scopeID).Error; err == nil {

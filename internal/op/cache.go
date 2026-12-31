@@ -32,6 +32,9 @@ func InitCache() error {
 	if err := runStep("channel", channelRefreshCache); err != nil {
 		return err
 	}
+	if err := runStep("channel group", channelGroupRefreshCache); err != nil {
+		return err
+	}
 	if err := runStep("group", groupRefreshCache); err != nil {
 		return err
 	}

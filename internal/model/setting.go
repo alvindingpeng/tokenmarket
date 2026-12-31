@@ -49,8 +49,9 @@ const (
 	SettingKeyAutoAddInterval   SettingKey = "channel_auto_add_interval"   // 后台复查周期(小时), 默认 24
 	// 复查范围: 让管理员二选一 —— 只扫显式开了自动添加的渠道, 或全部已过审渠道。
 	// 没有它的话, 打开总开关却因为渠道级开关全关而一个渠道都不扫, 会被当成功能没生效。
-	SettingKeyAutoAddScope         SettingKey = "channel_auto_add_scope"     // flagged(仅已开启自动添加) | approved(全部已过审渠道)
-	SettingKeyShareCodeSeq         SettingKey = "share_code_seq"             // 发布编码取号计数器(4 位数字, 1001 起), 号码只发不收
+	SettingKeyAutoAddScope         SettingKey = "channel_auto_add_scope"          // flagged(仅已开启自动添加) | approved(全部已过审渠道)
+	SettingKeyAutoAddChannelGroups SettingKey = "channel_auto_add_channel_groups" // 后台自动添加限定的渠道分组 ID(逗号分隔), 空=不限
+	SettingKeyShareCodeSeq         SettingKey = "share_code_seq"                  // 发布编码取号计数器(4 位数字, 1001 起), 号码只发不收
 	SettingKeyBalanceReserveCap    SettingKey = "balance_reserve_output_cap" // 余额预扣估算的默认输出 token 上限。
 	SettingKeyBalanceReserveImages SettingKey = "balance_reserve_images"     // 生图预扣保守张数(无 N 时使用), 默认 4。
 	SettingKeyMinBalance           SettingKey = "min_balance"                // 允许的最低余额, 0 表示不足即拒
@@ -350,6 +351,7 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyAutoAddInterval, Value: "24"}, // 每天复查一次: 上游新模型上线速度不会快到需要更频繁。
 		// 默认沿用渠道级开关: 升级前只有显式开启 model_auto_add 的渠道会自动添加, 保持该语义不变。
 		{Key: SettingKeyAutoAddScope, Value: "flagged"},
+		{Key: SettingKeyAutoAddChannelGroups, Value: ""},
 		{Key: SettingKeyShareCodeSeq, Value: "1000"},      // 发布编码从 1001 起, 记录已发到的最大号
 		{Key: SettingKeyBalanceReserveCap, Value: "4096"}, // 预扣估算默认输出上限
 		{Key: SettingKeyBalanceReserveImages, Value: "4"}, // 生图预扣保守张数, 4 张覆盖 dall-e-3 / gpt-image-1 n=4 上限
@@ -682,6 +684,11 @@ func (s *Setting) Validate() error {
 		// 拼错的 scope 会让扫描范围静默退回空集, 不如保存时就拒掉, 免得管理员以为功能挂了。
 		if s.Value != "flagged" && s.Value != "approved" {
 			return fmt.Errorf("%s must be flagged or approved", s.Key)
+		}
+		return nil
+	case SettingKeyAutoAddChannelGroups:
+		if _, err := ParsePositiveIntCSV(s.Value); err != nil {
+			return fmt.Errorf("%s: %w", s.Key, err)
 		}
 		return nil
 	case SettingKeyAutoAddInterval:

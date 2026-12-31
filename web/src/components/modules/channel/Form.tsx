@@ -11,6 +11,8 @@ import {
     useSubPlatforms,
 } from '@/api/channel';
 import { useInstalledPlugins, usePluginProviders, useUpdatePluginOptions } from '@/api/plugin';
+import { useChannelGroups } from '@/api/channel-group';
+import { toggleGroupID } from './groupFilter';
 import { CHANNEL_PRESETS, type ChannelPreset } from '@/lib/channel-presets';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
 import { Button } from '@/components/ui/button';
@@ -77,6 +79,7 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
     const createChannel = useCreateChannel();
     const updateChannel = useUpdateChannel();
     const [state, setState] = useState<ChannelFormState>(channel ? fromChannel(channel) : emptyFormState);
+    const { data: channelGroups = [] } = useChannelGroups();
     const [step, setStep] = useState<StepID>(channel ? 'connection' : 'preset');
     const isPending = createChannel.isPending || updateChannel.isPending;
     // 新建与编辑弹窗可同时存在, 控件 id 需按渠道隔离。
@@ -457,6 +460,40 @@ function ChannelFormFields({ channel, onBack, onChannelRefetch }: {
                                 />
                                 <p className="text-xs text-muted-foreground">{t('maxConcurrencyHint')}</p>
                             </div>
+                            {channelGroups.length > 0 && (
+                                <div className="space-y-1.5">
+                                    <Label>{t('channelGroups')}</Label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {channelGroups.map((cg) => {
+                                            const selected = state.channel_group_ids.includes(cg.id);
+                                            return (
+                                                <button
+                                                    key={cg.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setState({
+                                                            ...state,
+                                                            channel_group_ids: toggleGroupID(state.channel_group_ids, cg.id),
+                                                        })
+                                                    }
+                                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                                                        selected
+                                                            ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                                            : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                                                    }`}
+                                                >
+                                                    <span
+                                                        className="size-2 rounded-full shrink-0"
+                                                        style={{ backgroundColor: cg.color || '#3b82f6' }}
+                                                    />
+                                                    {cg.name}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">{t('channelGroupsHint')}</p>
+                                </div>
+                            )}
                             {state.dialect === 'gemini_cli' && (
                                 <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
                                     <div className="space-y-2">

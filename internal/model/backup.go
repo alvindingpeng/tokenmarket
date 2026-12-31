@@ -16,8 +16,10 @@ type DBDump struct {
 	Channels      []Channel      `json:"channels,omitempty"`       // 渠道数据。
 	ChannelKeys   []ChannelKey   `json:"channel_keys,omitempty"`   // 渠道凭据数据。
 	ChannelModels []ChannelModel `json:"channel_models,omitempty"` // 渠道模型数据。
-	ChannelGrants []ChannelGrant `json:"channel_grants,omitempty"` // 渠道授权数据, 含统计。
-	Groups        []Group        `json:"groups,omitempty"`         // 分组数据。
+	ChannelGrants       []ChannelGrant       `json:"channel_grants,omitempty"`        // 渠道授权数据, 含统计。
+	ChannelGroups       []ChannelGroup       `json:"channel_groups,omitempty"`        // 渠道分组数据。
+	ChannelGroupMembers []ChannelGroupMember `json:"channel_group_members,omitempty"` // 渠道分组成员关联。
+	Groups              []Group              `json:"groups,omitempty"`                // 分组数据。
 	GroupItems    []GroupItem    `json:"group_items,omitempty"`    // 分组成员数据。
 	LLMInfos      []LLMInfo      `json:"llm_infos,omitempty"`      // 模型价格数据。
 	APIKeys       []APIKey       `json:"api_keys,omitempty"`       // API Key 数据。

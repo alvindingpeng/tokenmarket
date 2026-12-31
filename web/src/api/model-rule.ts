@@ -13,7 +13,9 @@ export type ModelAutoAddRule = {
     markup_max: string; // 倍率上限, 空=回落全局。
     exclude: string; // 排除正则, 空=回落全局。
     include: string; // 白名单正则, 空=回落全局。
-    fill_price: '' | 'on' | 'off'; // 并入时是否按参考价预填供货价, 空=回落全局。
+    fill_price: '' | 'on' | 'min' | 'off'; // 并入时预填供货价策略: on 参考价 / min 最小价 0.000001 / off 不填 / 空=回落全局。
+    channel_group_ids: string; // 限定允许自动添加的渠道分组 ID(逗号分隔), 空=不限。
+    exclude_channel_group_ids: string; // 排除自动添加的渠道分组 ID(逗号分隔), 空=不排除。
 };
 
 // ModelAutoAddRuleEntry 是后端下发的形状: 条件本体加上它归属的模型。
@@ -33,7 +35,9 @@ export function ruleIsEmpty(rule: ModelAutoAddRule | undefined): boolean {
         rule.markup_max === '' &&
         rule.exclude === '' &&
         rule.include === '' &&
-        rule.fill_price === ''
+        rule.fill_price === '' &&
+        (rule.channel_group_ids ?? '') === '' &&
+        (rule.exclude_channel_group_ids ?? '') === ''
     );
 }
 
@@ -60,6 +64,8 @@ export function useModelAutoAddRules() {
                     exclude: entry.exclude,
                     include: entry.include,
                     fill_price: entry.fill_price,
+                    channel_group_ids: entry.channel_group_ids ?? '',
+                    exclude_channel_group_ids: entry.exclude_channel_group_ids ?? '',
                 });
             }
             return map;

@@ -1,19 +1,30 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { ArrowUpAZ, ShieldCheck, LayoutGrid, Loader2, RotateCcw, AlertTriangle } from 'lucide-react';
+import { ArrowUpAZ, ShieldCheck, LayoutGrid, Loader2, RotateCcw, AlertTriangle, FolderKanban, Power, PowerOff, RefreshCw, Gauge } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { resetChannelBreaker, useChannelStats, type ChannelStatsFormatted } from '@/api/channel';
+import {
+    useBatchChannelGroupAutoAdd,
+    useBatchChannelGroupBreakerReset,
+    useBatchChannelGroupConcurrency,
+    useBatchChannelGroupEnable,
+    useChannelGroups,
+} from '@/api/channel-group';
 import { useAuth } from '@/api/user';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
 import { MorphingDialogDescription } from '@/components/ui/morphing-dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card } from './Card';
 import { isBroken } from './breaker';
 import { AccountImport } from './AccountImport';
 import { AccountImportBatch } from './AccountImportBatch';
+import { GroupManagerDialog } from './GroupManagerDialog';
+import { matchesChannelGroupFilter, type ChannelGroupFilterValue } from './groupFilter';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListErrorState } from '@/components/common/ListErrorState';
+import { cn } from '@/lib/utils';
 
 const ChannelForm = lazy(() => import('./Form').then((m) => ({ default: m.ChannelForm })));
 const ChannelReviewQueue = lazy(() => import('./Review').then((m) => ({ default: m.ChannelReviewQueue })));
@@ -85,28 +96,47 @@ export function ChannelActions() {
 export function Channel() {
     const tReview = useTranslations('channel.review');
     const tBreaker = useTranslations('channel.batchBreaker');
+    const tGroups = useTranslations('channel.groups');
     const qc = useQueryClient();
     // 审核队列仅管理员可见: 渠道商只在卡片查看审核状态(与审核意见), 不进队列、无任何审核功能。
     const { role } = useAuth();
     const isAdmin = role === 'admin';
     const [view, setView] = useState<'channels' | 'review'>('channels');
     const [resettingAll, setResettingAll] = useState(false);
+    const [groupFilter, setGroupFilter] = useState<ChannelGroupFilterValue>('all');
+    const [groupManagerOpen, setGroupManagerOpen] = useState(false);
+    const [batchConcurrencyInput, setBatchConcurrencyInput] = useState('');
     const { data: statsData, isError: statsError, refetch: refetchStats, isRefetching: statsRefetching } = useChannelStats();
+    const { data: channelGroups = [] } = useChannelGroups();
+    const batchEnable = useBatchChannelGroupEnable();
+    const batchConcurrency = useBatchChannelGroupConcurrency();
+    const batchBreakerReset = useBatchChannelGroupBreakerReset();
+    const batchAutoAdd = useBatchChannelGroupAutoAdd();
     const searchTerm = usePageActionsStore((state) => state.searchTerms.channel || '');
     const layout = usePageActionsStore((state) => state.layouts.channel || 'grid');
     const sortOrder = usePageActionsStore((state) => state.sortOrders.channel === 'desc' ? 'desc' : 'asc');
     const filter = usePageActionsStore((state) => state.channelFilter);
     const setFilter = usePageActionsStore((state) => state.setChannelFilter);
 
+    const activeGroup = useMemo(
+        () => (typeof groupFilter === 'number' ? channelGroups.find((g) => g.id === groupFilter) ?? null : null),
+        [groupFilter, channelGroups]
+    );
+    const ungroupedCount = useMemo(
+        () => (statsData ?? []).filter((ch) => (ch.channel_group_ids?.length ?? 0) === 0).length,
+        [statsData]
+    );
+
     const brokenChannels = useMemo(
         () => (statsData ?? []).filter(isChannelBroken),
         [statsData]
     );
 
-    // 先按搜索词和启用状态过滤, 再按名称排序
+    // 先按分组、搜索词和启用状态过滤, 再按名称排序
     const visibleChannels = useMemo(() => {
         const term = searchTerm.toLowerCase().trim();
         const matched = (statsData ?? []).filter((channel) => {
+            if (!matchesChannelGroupFilter(channel.channel_group_ids, groupFilter)) return false;
             if (term && !channel.channel_name.toLowerCase().includes(term)) return false;
             if (filter === 'enabled') return channel.enabled;
             if (filter === 'disabled') return !channel.enabled;
@@ -119,7 +149,7 @@ export function Channel() {
                 ? a.channel_name.localeCompare(b.channel_name)
                 : b.channel_name.localeCompare(a.channel_name)
         );
-    }, [statsData, searchTerm, filter, sortOrder]);
+    }, [statsData, searchTerm, filter, sortOrder, groupFilter]);
 
     const handleResetAllBroken = async () => {
         if (brokenChannels.length === 0 || resettingAll) return;
@@ -210,6 +240,201 @@ export function Channel() {
                     />
                 </div>
             </div>
+            {view === 'channels' && (
+                <div className="flex shrink-0 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => setGroupFilter('all')}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                groupFilter === 'all'
+                                    ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                    : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                            )}
+                        >
+                            {tGroups('filterAll')}
+                            <span className="tabular-nums opacity-70">{(statsData ?? []).length}</span>
+                        </button>
+                        {channelGroups.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setGroupFilter('ungrouped')}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                    groupFilter === 'ungrouped'
+                                        ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                        : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                                )}
+                            >
+                                {tGroups('filterUngrouped')}
+                                <span className="tabular-nums opacity-70">{ungroupedCount}</span>
+                            </button>
+                        )}
+                        {channelGroups.map((cg) => (
+                            <button
+                                key={cg.id}
+                                type="button"
+                                onClick={() => setGroupFilter(cg.id)}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                    groupFilter === cg.id
+                                        ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                        : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                                )}
+                            >
+                                <span
+                                    className="size-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: cg.color || '#3b82f6' }}
+                                />
+                                <span>{cg.name}</span>
+                                <span className="tabular-nums opacity-70">{cg.channel_count}</span>
+                            </button>
+                        ))}
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setGroupManagerOpen(true)}
+                            className="h-7 rounded-full px-2.5 text-xs gap-1"
+                        >
+                            <FolderKanban className="size-3.5" />
+                            {tGroups('manage')}
+                        </Button>
+                    </div>
+                    {activeGroup && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-muted/30 px-3 py-1.5 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                                <span
+                                    className="size-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: activeGroup.color || '#3b82f6' }}
+                                />
+                                {activeGroup.name}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-lg px-2 text-xs gap-1"
+                                    disabled={batchEnable.isPending}
+                                    onClick={() =>
+                                        batchEnable.mutate(
+                                            { id: activeGroup.id, enabled: true },
+                                            {
+                                                onSuccess: (res) => toast.success(tGroups('batchEnabled', { count: res.count })),
+                                                onError: (e) => toast.error(e.message),
+                                            }
+                                        )
+                                    }
+                                >
+                                    <Power className="size-3" />
+                                    {tGroups('batchEnable')}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-lg px-2 text-xs gap-1"
+                                    disabled={batchEnable.isPending}
+                                    onClick={() =>
+                                        batchEnable.mutate(
+                                            { id: activeGroup.id, enabled: false },
+                                            {
+                                                onSuccess: (res) => toast.success(tGroups('batchDisabled', { count: res.count })),
+                                                onError: (e) => toast.error(e.message),
+                                            }
+                                        )
+                                    }
+                                >
+                                    <PowerOff className="size-3" />
+                                    {tGroups('batchDisable')}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-lg px-2 text-xs gap-1"
+                                    disabled={batchBreakerReset.isPending}
+                                    onClick={() =>
+                                        batchBreakerReset.mutate(
+                                            { id: activeGroup.id },
+                                            {
+                                                onSuccess: (res) => toast.success(tGroups('batchBreakerResetDone', { count: res.count })),
+                                                onError: (e) => toast.error(e.message),
+                                            }
+                                        )
+                                    }
+                                >
+                                    <RotateCcw className="size-3" />
+                                    {tGroups('batchResetBreaker')}
+                                </Button>
+                                <div className="inline-flex items-center gap-1">
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        value={batchConcurrencyInput}
+                                        onChange={(e) => setBatchConcurrencyInput(e.target.value)}
+                                        placeholder={tGroups('batchConcurrencyPlaceholder')}
+                                        className="h-7 w-20 rounded-lg px-2 text-xs"
+                                    />
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-lg px-2 text-xs gap-1"
+                                        disabled={batchConcurrency.isPending}
+                                        onClick={() => {
+                                            const n = Math.max(0, Math.floor(Number(batchConcurrencyInput) || 0));
+                                            batchConcurrency.mutate(
+                                                { id: activeGroup.id, max_concurrency: n },
+                                                {
+                                                    onSuccess: (res) =>
+                                                        toast.success(tGroups('batchConcurrencyDone', { count: res.count, limit: n })),
+                                                    onError: (e) => toast.error(e.message),
+                                                }
+                                            );
+                                        }}
+                                    >
+                                        <Gauge className="size-3" />
+                                        {tGroups('batchSetConcurrency')}
+                                    </Button>
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-lg px-2 text-xs gap-1"
+                                    disabled={batchAutoAdd.isPending}
+                                    onClick={() =>
+                                        batchAutoAdd.mutate(
+                                            { id: activeGroup.id },
+                                            {
+                                                onSuccess: (res) =>
+                                                    toast.success(
+                                                        tGroups('batchAutoAddDone', {
+                                                            channels: res.channels,
+                                                            added: res.added,
+                                                            failed: res.failed,
+                                                        })
+                                                    ),
+                                                onError: (e) => toast.error(e.message),
+                                            }
+                                        )
+                                    }
+                                >
+                                    {batchAutoAdd.isPending ? (
+                                        <Loader2 className="size-3 animate-spin" />
+                                    ) : (
+                                        <RefreshCw className="size-3" />
+                                    )}
+                                    {tGroups('batchAutoAdd')}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
             {view === 'review' && isAdmin ? (
                 <Suspense
                     fallback={
@@ -232,10 +457,19 @@ export function Channel() {
                     estimateItemHeight={232}
                     getItemKey={(channel) => `channel-${channel.channel_id}`}
                     renderItem={(channel) => (
-                        <Card channel={channel} />
+                        <Card
+                            channel={channel}
+                            channelGroups={channelGroups}
+                            onSelectGroup={(gid) => setGroupFilter(gid)}
+                        />
                     )}
                 />
             )}
+            <GroupManagerDialog
+                open={groupManagerOpen}
+                onOpenChange={setGroupManagerOpen}
+                channels={statsData ?? []}
+            />
         </div>
     );
 }

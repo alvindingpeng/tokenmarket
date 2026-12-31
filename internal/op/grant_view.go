@@ -177,6 +177,7 @@ func grantCandidateOf(grant model.ChannelGrant, parts grantParts, scope model.Sc
 	candidate := model.ChannelGrantCandidate{
 		ID:                grant.ID,
 		ChannelID:         parts.Channel.ID,
+		ChannelGroupIDs:   ChannelGroupIDsOfChannel(parts.Channel.ID),
 		ChannelModelID:    parts.ChannelModel.ID,
 		ChannelName:       grantDisplayName(parts.Channel),
 		ModelName:         parts.ChannelModel.Name,
@@ -216,6 +217,7 @@ func poolCandidateOf(pool channelModelPool, scope model.Scope) model.ChannelGran
 	return model.ChannelGrantCandidate{
 		ID:                pool.CanonicalGrant.ID,
 		ChannelID:         pool.Channel.ID,
+		ChannelGroupIDs:   ChannelGroupIDsOfChannel(pool.Channel.ID),
 		ChannelModelID:    pool.ChannelModel.ID,
 		ChannelName:       grantDisplayName(pool.Channel),
 		ModelName:         pool.ChannelModel.Name,

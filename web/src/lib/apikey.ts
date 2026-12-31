@@ -22,6 +22,8 @@ export interface APIKeyFormState {
     quota_output_tokens?: number;
     quota_reset_hour?: number;
     allowed_ips?: string[];
+    allowed_channel_group_ids?: number[];
+    excluded_channel_group_ids?: number[];
     model_mapping?: Record<string, string>;
     rpm?: number;
     tpm?: number;
@@ -68,6 +70,8 @@ export function toAPIKeyCreatePayload(form: APIKeyFormState): APIKeyCreatePayloa
         quota_output_tokens: form.quota_output_tokens ?? 0,
         quota_reset_hour: form.quota_reset_hour ?? 0,
         allowed_ips: form.allowed_ips ?? [],
+        allowed_channel_group_ids: form.allowed_channel_group_ids ?? [],
+        excluded_channel_group_ids: form.excluded_channel_group_ids ?? [],
         model_mapping: form.model_mapping ?? {},
         rpm: form.rpm ?? 0,
         tpm: form.tpm ?? 0,

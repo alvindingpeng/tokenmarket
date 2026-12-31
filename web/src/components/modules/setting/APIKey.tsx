@@ -29,6 +29,9 @@ import {
 } from '@/api/apikey';
 import { useGroupList } from '@/api/group';
 import { useOrgList } from '@/api/org';
+import { useChannelGroups } from '@/api/channel-group';
+import { useAuth } from '@/api/user';
+import { toggleGroupID } from '@/components/modules/channel/groupFilter';
 import { maskAPIKey, toAPIKeyCreatePayload, toAPIKeyUpdatePayload, type APIKeyFormState } from '@/lib/apikey';
 import { useStatsAPIKey } from '@/api/stats';
 import { cn } from '@/lib/utils';
@@ -85,6 +88,9 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
     const t = useTranslations('setting');
     const { data: groups = [] } = useGroupList();
     const { data: orgs = [] } = useOrgList();
+    const { role } = useAuth();
+    const canManageChannelGroups = role === 'admin' || role === 'reseller';
+    const { data: channelGroups = [] } = useChannelGroups(canManageChannelGroups);
 
     const [form, setForm] = useState<APIKeyFormData>(() => ({
         name: apiKey?.name ?? '',
@@ -99,6 +105,8 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
         quota_output_tokens: apiKey?.quota_output_tokens ?? 0,
         quota_reset_hour: apiKey?.quota_reset_hour ?? 0,
         allowed_ips: apiKey?.allowed_ips ?? [],
+        allowed_channel_group_ids: apiKey?.allowed_channel_group_ids ?? [],
+        excluded_channel_group_ids: apiKey?.excluded_channel_group_ids ?? [],
         model_mapping: apiKey?.model_mapping ?? {},
         rpm: apiKey?.rpm ?? 0,
         tpm: apiKey?.tpm ?? 0,
@@ -112,6 +120,8 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
     );
     const [showAdvanced, setShowAdvanced] = useState(() => Boolean(
         (apiKey?.allowed_ips?.length ?? 0) > 0
+        || (apiKey?.allowed_channel_group_ids?.length ?? 0) > 0
+        || (apiKey?.excluded_channel_group_ids?.length ?? 0) > 0
         || Object.keys(apiKey?.model_mapping ?? {}).length > 0
         || (apiKey?.rpm ?? 0) > 0
         || (apiKey?.tpm ?? 0) > 0
@@ -435,6 +445,62 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                                 disabled={isPending}
                             />
                         </div>
+                        {canManageChannelGroups && channelGroups.length > 0 && (
+                            <>
+                                <div className="grid gap-1">
+                                    <label className="text-xs text-muted-foreground">{t('apiKey.form.allowedChannelGroups')}</label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {channelGroups.map((cg) => {
+                                            const ids = form.allowed_channel_group_ids ?? [];
+                                            const active = ids.includes(cg.id);
+                                            return (
+                                                <button
+                                                    key={`ak-allow-${cg.id}`}
+                                                    type="button"
+                                                    disabled={isPending}
+                                                    onClick={() => updateForm({ allowed_channel_group_ids: toggleGroupID(ids, cg.id) })}
+                                                    className={cn(
+                                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                        active
+                                                            ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                                            : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                    )}
+                                                >
+                                                    <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: cg.color || '#3b82f6' }} />
+                                                    {cg.name}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                                <div className="grid gap-1">
+                                    <label className="text-xs text-muted-foreground">{t('apiKey.form.excludedChannelGroups')}</label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {channelGroups.map((cg) => {
+                                            const ids = form.excluded_channel_group_ids ?? [];
+                                            const active = ids.includes(cg.id);
+                                            return (
+                                                <button
+                                                    key={`ak-excl-${cg.id}`}
+                                                    type="button"
+                                                    disabled={isPending}
+                                                    onClick={() => updateForm({ excluded_channel_group_ids: toggleGroupID(ids, cg.id) })}
+                                                    className={cn(
+                                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                        active
+                                                            ? 'border-destructive bg-destructive/10 text-destructive font-medium'
+                                                            : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                    )}
+                                                >
+                                                    <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: cg.color || '#3b82f6' }} />
+                                                    {cg.name}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </>
+                        )}
                         <div className="grid gap-1">
                             <label className="text-xs text-muted-foreground">{t('apiKey.form.modelMapping')}</label>
                             <textarea

@@ -43,9 +43,15 @@ type AutoAddFilter struct {
 	Include *regexp2.Regexp
 	// FillPrice 为真时按参考价自动预填供货价, 让新并入的模型立刻可定价可上架(上架仍需人工确认)。
 	FillPrice bool
+	// FillPriceMode 是细粒度供货价预填策略: "" | "on" (参考价) | "min" (0.000001) | "off" (不填)。
+	FillPriceMode string
+	// ChannelGroupIDs 限定允许自动并入该模型的渠道分组白名单; 非空时只有属于这些分组的渠道才放行。
+	ChannelGroupIDs []int
+	// ExcludeChannelGroupIDs 排除自动并入该模型的渠道分组黑名单。
+	ExcludeChannelGroupIDs []int
 	// Baseline 是渠道现有模型参考价的中位数, 作为倍率条件的基准; 0 表示渠道尚无定价模型, 倍率条件不生效。
 	Baseline float64
-	// Mode 是模型级三态开关落地后的结论: "on" 直接放行(跳过其余条件), "off" 直接拒绝, 空表示按条件判定。
+	// Mode 是模型级三态开关落地后的结论: "on" 直接放行(跳过价格与正则条件, 但仍遵守渠道分组限制), "off" 直接拒绝, 空表示按条件判定。
 	// 只有按模型解析(见 forModel)时才会被填上; 全局条件本身没有这一档。
 	Mode string
 }
@@ -54,13 +60,19 @@ type AutoAddFilter struct {
 // 设置项本身在保存时已校验过正则, 这里失败只可能是历史脏数据, 不该让自动添加整个失败。
 // baseline 由调用方按渠道现有模型算出: 倍率条件要跟"这个渠道平时的价位"比, 而不是跟全局比。
 func loadAutoAddFilter(baseline float64) AutoAddFilter {
+	fillPrice := settingBoolDefault(model.SettingKeyAutoAddFillPrice, false)
+	fillMode := model.AutoAddRuleModeOff
+	if fillPrice {
+		fillMode = model.AutoAddRuleModeOn
+	}
 	filter := AutoAddFilter{
-		PriceMin:  SettingGetFloat(model.SettingKeyAutoAddPriceMin),
-		PriceMax:  SettingGetFloat(model.SettingKeyAutoAddPriceMax),
-		MarkupMin: SettingGetFloat(model.SettingKeyAutoAddMarkupMin),
-		MarkupMax: SettingGetFloat(model.SettingKeyAutoAddMarkupMax),
-		FillPrice: settingBoolDefault(model.SettingKeyAutoAddFillPrice, false),
-		Baseline:  baseline,
+		PriceMin:      SettingGetFloat(model.SettingKeyAutoAddPriceMin),
+		PriceMax:      SettingGetFloat(model.SettingKeyAutoAddPriceMax),
+		MarkupMin:     SettingGetFloat(model.SettingKeyAutoAddMarkupMin),
+		MarkupMax:     SettingGetFloat(model.SettingKeyAutoAddMarkupMax),
+		FillPrice:     fillPrice,
+		FillPriceMode: fillMode,
+		Baseline:      baseline,
 	}
 	if pattern := strings.TrimSpace(mustSettingString(model.SettingKeyAutoAddExclude)); pattern != "" {
 		if compiled, err := regexp2.Compile(pattern, regexp2.ECMAScript); err == nil {
@@ -91,18 +103,38 @@ func (f AutoAddFilter) forModel(userID uint, name string) AutoAddFilter {
 	if !ok {
 		return f
 	}
-	// 三态开关直接定结论: 强制并入时其余条件一律不看, 强制排除时也不必再算价格。
+	out := f
+	if allowIDs, err := model.ParsePositiveIntCSV(rule.ChannelGroupIDs); err == nil {
+		out.ChannelGroupIDs = allowIDs
+	} else {
+		log.Warn("auto-add: invalid channel_group_ids in model rule", "model", name, "err", err)
+	}
+	if excludeIDs, err := model.ParsePositiveIntCSV(rule.ExcludeChannelGroupIDs); err == nil {
+		out.ExcludeChannelGroupIDs = excludeIDs
+	} else {
+		log.Warn("auto-add: invalid exclude_channel_group_ids in model rule", "model", name, "err", err)
+	}
+	// 供货价预填模式: 始终允许覆盖(包括 mode="on" 强制并入且预填最小价)。
+	switch strings.ToLower(strings.TrimSpace(rule.FillPrice)) {
+	case model.AutoAddFillPriceMin:
+		out.FillPriceMode = model.AutoAddFillPriceMin
+		out.FillPrice = true
+	case model.AutoAddRuleModeOn:
+		out.FillPriceMode = model.AutoAddRuleModeOn
+		out.FillPrice = true
+	case model.AutoAddRuleModeOff:
+		out.FillPriceMode = model.AutoAddRuleModeOff
+		out.FillPrice = false
+	}
+	// 三态开关: 强制并入仍受渠道分组白/黑名单约束(在 AllowForChannel 中先于 Mode=="on" 判定)。
 	if rule.Mode == model.AutoAddRuleModeOn || rule.Mode == model.AutoAddRuleModeOff {
-		out := f
 		out.Mode = rule.Mode
 		return out
 	}
-	out := f
 	out.PriceMin = ruleFloatOr(rule.PriceMin, f.PriceMin)
 	out.PriceMax = ruleFloatOr(rule.PriceMax, f.PriceMax)
 	out.MarkupMin = ruleFloatOr(rule.MarkupMin, f.MarkupMin)
 	out.MarkupMax = ruleFloatOr(rule.MarkupMax, f.MarkupMax)
-	out.FillPrice = ruleBoolOr(rule.FillPrice, f.FillPrice)
 	// 正则按「填了才覆盖」处理: 模型级留空表示沿用全局正则, 而不是把全局正则取消掉。
 	// 想给单个模型放宽, 就给它填一条能命中它的白名单, 或直接把全局正则清空。
 	if pattern := strings.TrimSpace(rule.Exclude); pattern != "" {
@@ -163,12 +195,34 @@ func channelPriceBaseline(channelID int) float64 {
 // 否则条件一开就再也添加不进新厂商的模型。倍率同理 —— 没有参考价就无从计算倍率。
 // 渠道尚无定价模型(Baseline=0)时倍率条件整体跳过: 新渠道没有"平时价位"可言。
 func (f AutoAddFilter) Allow(name string) (bool, string) {
-	// 模型级开关最优先: 它表达的是「这个模型我说了算」, 与条件无关, 故排在所有条件之前。
-	switch f.Mode {
-	case model.AutoAddRuleModeOn:
-		return true, ""
-	case model.AutoAddRuleModeOff:
+	return f.AllowForChannel(name, nil)
+}
+
+func intSlicesIntersect(a, b []int) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// AllowForChannel judges whether an upstream model should be added for a channel belonging to channelGroupIDs.
+// Precedence: mode=="off" -> channel group allow/exclude -> mode=="on" -> include/exclude regex -> price/markup.
+func (f AutoAddFilter) AllowForChannel(name string, channelGroupIDs []int) (bool, string) {
+	if f.Mode == model.AutoAddRuleModeOff {
 		return false, "disabled by model rule"
+	}
+	if len(f.ChannelGroupIDs) > 0 && !intSlicesIntersect(f.ChannelGroupIDs, channelGroupIDs) {
+		return false, "channel not in allowed channel groups"
+	}
+	if len(f.ExcludeChannelGroupIDs) > 0 && intSlicesIntersect(f.ExcludeChannelGroupIDs, channelGroupIDs) {
+		return false, "channel in excluded channel groups"
+	}
+	if f.Mode == model.AutoAddRuleModeOn {
+		return true, ""
 	}
 	// 白名单在最前: 设了 Include 就只放行命中的模型, 后面的条件只对通过白名单的名字生效。
 	if f.Include != nil {
@@ -265,6 +319,8 @@ func AutoAddChannelModels(ctx context.Context, channelID int, config model.Chann
 	// 模型级条件按渠道归属者取: 渠道是谁的, 就按谁设的条件筛。查不到归属(已删除的用户)时
 	// ownerID 为 0, AutoAddRuleGet 必然落空, 等价于只用全局条件 —— 这正是升级前的行为。
 	ownerID := channelOwnerID(channelID)
+	chGroupIDs := ChannelGroupIDsOfChannel(channelID)
+	groupDefaults := ChannelGroupPolicyDefaultsForChannel(channelID)
 	keyIDByName := make(map[string]int, len(keys))
 	type probeResult struct {
 		keyName string
@@ -292,7 +348,7 @@ func AutoAddChannelModels(ctx context.Context, channelID int, config model.Chann
 		// 每个模型先解析出它自己生效的条件(模型级覆盖叠加在全局之上), 再判是否并入。
 		allowed := make([]model.ChannelFetchModel, 0, len(fetched))
 		for _, item := range fetched {
-			ok, reason := filter.forModel(ownerID, item.Name).Allow(item.Name)
+			ok, reason := filter.forModel(ownerID, item.Name).AllowForChannel(item.Name, chGroupIDs)
 			if !ok {
 				skipped = append(skipped, item.Name+" ("+reason+")")
 				continue
@@ -330,18 +386,39 @@ func AutoAddChannelModels(ctx context.Context, channelID int, config model.Chann
 				added = append(added, keyAdded...)
 				truncated = truncated || keyTruncated
 			}
-			// 预填供货价(B4): 只填参考价, 不改变上架状态 —— 上架等于对客可见, 必须人工确认。
-			// 预填与否按模型各算一次: 模型级条件可以单独覆盖全局开关(全局关但某模型强制预填, 或反之)。
-			fillNames := make([]string, 0, len(added))
+			// 预填供货价(B4): 只填参考价或最小价, 不改变上架状态 —— 上架等于对客可见, 必须人工确认。
+			// 优先级: 模型级规则 -> 渠道分组默认策略 -> 全局设置。
+			refFillNames := make([]string, 0, len(added))
+			minFillNames := make([]string, 0, len(added))
 			for _, name := range added {
-				if filter.forModel(ownerID, name).FillPrice {
-					fillNames = append(fillNames, name)
+				eff := filter.forModel(ownerID, name)
+				mode := eff.FillPriceMode
+				if rule, hasRule := AutoAddRuleGet(ownerID, name); !hasRule || strings.TrimSpace(rule.FillPrice) == "" {
+					if groupDefaults.DefaultFillPrice != "" {
+						mode = groupDefaults.DefaultFillPrice
+					}
+				}
+				switch mode {
+				case model.AutoAddFillPriceMin:
+					minFillNames = append(minFillNames, name)
+				case model.AutoAddRuleModeOn:
+					refFillNames = append(refFillNames, name)
+				case model.AutoAddRuleModeOff:
+				default:
+					if eff.FillPrice {
+						refFillNames = append(refFillNames, name)
+					}
 				}
 			}
-			if len(fillNames) > 0 {
-				if err := fillSupplyPriceFromReference(tx, channelID, fillNames); err != nil {
+			if len(refFillNames) > 0 {
+				if err := fillSupplyPriceFromReference(tx, channelID, refFillNames); err != nil {
 					// 预填失败不该回滚已并入的模型: 模型本身已经可用, 只是价格还要人工补。
 					log.Warnf("auto-add: fill supply price for channel %d failed: %v", channelID, err)
+				}
+			}
+			if len(minFillNames) > 0 {
+				if err := fillSupplyPriceMin(tx, channelID, minFillNames); err != nil {
+					log.Warn("auto-add: fill min supply price failed", "channel_id", channelID, "err", err)
 				}
 			}
 			// 回写探测解析出的 project: 转发信封要用它, 而用户通常不填。
@@ -377,6 +454,9 @@ func AutoAddChannelModels(ctx context.Context, channelID int, config model.Chann
 		if err := groupRefreshCache(ctx); err != nil {
 			return err
 		}
+		if _, err := GroupAutoSyncForChannel(ctx, channelID); err != nil {
+			log.Warn("auto-add: group auto-sync failed", "channel_id", channelID, "err", err)
+		}
 	}
 
 	if len(added) > 0 || truncated {
@@ -401,6 +481,33 @@ func AutoAddChannelModels(ctx context.Context, channelID int, config model.Chann
 		}
 		if err := AuditLogAdd(ctx, actorID, "channel.model-skipped", fmt.Sprintf("channel#%d", channelID), detail); err != nil {
 			log.Warnf("auto-add: audit skipped models for channel %d failed: %v", channelID, err)
+		}
+	}
+	return nil
+}
+
+// minAutoFillPrice matches the 6-decimal minimum non-zero supply price standard (formatPlainMoney).
+const minAutoFillPrice = 0.000001
+
+// fillSupplyPriceMin fills newly added zero-priced models with minAutoFillPrice (for free/public/subscription pools).
+// Never overwrites manually priced models.
+func fillSupplyPriceMin(tx *gorm.DB, channelID int, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	for _, name := range names {
+		var channelModel model.ChannelModel
+		if err := tx.Where("channel_id = ? AND name = ?", channelID, name).First(&channelModel).Error; err != nil {
+			continue
+		}
+		price := channelModel.SupplyPrice
+		if price.Input != 0 || price.Output != 0 || price.CacheRead != 0 || price.CacheWrite != 0 {
+			continue
+		}
+		patch := model.ChannelModel{SupplyPrice: model.LLMPrice{Input: minAutoFillPrice, Output: minAutoFillPrice}}
+		if err := tx.Model(&model.ChannelModel{}).Where("id = ?", channelModel.ID).
+			Select("supply_price").Updates(&patch).Error; err != nil {
+			return fmt.Errorf("failed to fill min supply price for %q: %w", name, err)
 		}
 	}
 	return nil
@@ -599,7 +706,54 @@ func autoAddScopeQuery(ctx context.Context) *gorm.DB {
 		// model_auto_add 是 channels 表的平铺列(ChannelConfig 内嵌), 可直接作为 SQL 条件。
 		query = query.Where("model_auto_add = ?", true)
 	}
+	if rawGroups, err := SettingGetString(model.SettingKeyAutoAddChannelGroups); err == nil {
+		if groupIDs, parseErr := model.ParsePositiveIntCSV(rawGroups); parseErr == nil && len(groupIDs) > 0 {
+			query = query.Where("id IN (SELECT channel_id FROM channel_group_members WHERE channel_group_id IN ?)", groupIDs)
+		}
+	}
 	return query
+}
+
+// AutoAddChannelGroupRun triggers model auto-add on all enabled owned channels in a channel group.
+func AutoAddChannelGroupRun(ctx context.Context, groupID int, scope model.Scope, actorID uint, clientBuilder func(model.ChannelConfig) (*http.Client, error)) (channels int, added int, failed int, err error) {
+	cids, err := ownedChannelsInGroup(groupID, scope)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	builder := clientBuilder
+	if builder == nil {
+		builder = ProbeClientFactory
+	}
+	if builder == nil {
+		return 0, 0, 0, fmt.Errorf("probe client factory not configured")
+	}
+	for _, cid := range cids {
+		ch, ok := channelCache.Get(cid)
+		if !ok || !ch.Enabled {
+			continue
+		}
+		channels++
+		pCtx, cancel := context.WithTimeout(ctx, AutoAddProbeTimeout)
+		client, cErr := builder(ch.ChannelConfig)
+		if cErr != nil {
+			cancel()
+			failed++
+			log.Warn("auto-add-group: build client failed", "channel_id", cid, "err", cErr)
+			continue
+		}
+		before := countChannelModels(cid)
+		if runErr := AutoAddChannelModels(pCtx, cid, ch.ChannelConfig, client, actorID); runErr != nil {
+			cancel()
+			failed++
+			log.Warn("auto-add-group: channel failed", "channel_id", cid, "err", runErr)
+			continue
+		}
+		cancel()
+		if after := countChannelModels(cid); after > before {
+			added += after - before
+		}
+	}
+	return channels, added, failed, nil
 }
 
 // AutoAddScopeAllApproved 判断后台复查是否应覆盖全部已过审渠道。

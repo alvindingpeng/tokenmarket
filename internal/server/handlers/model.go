@@ -207,8 +207,8 @@ func saveAutoAddRule(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	audit(c, "model.autoadd-rule", saved.Name, fmt.Sprintf("mode=%s price=[%s,%s] markup=[%s,%s] fill=%s",
-		saved.Mode, saved.PriceMin, saved.PriceMax, saved.MarkupMin, saved.MarkupMax, saved.FillPrice))
+	audit(c, "model.autoadd-rule", saved.Name, fmt.Sprintf("mode=%s price=[%s,%s] markup=[%s,%s] fill=%s groups=[%s] exclude_groups=[%s]",
+		saved.Mode, saved.PriceMin, saved.PriceMax, saved.MarkupMin, saved.MarkupMax, saved.FillPrice, saved.ChannelGroupIDs, saved.ExcludeChannelGroupIDs))
 	resp.Success(c, saved)
 }
 

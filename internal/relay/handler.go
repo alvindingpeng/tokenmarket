@@ -52,6 +52,19 @@ func recordScopeUsage(scopes []ratelimit.Scope, requests, inputTokens, outputTok
 	}
 }
 
+// contextIntSlice reads an []int stored in gin.Context (e.g. API key channel group restrictions).
+func contextIntSlice(c *gin.Context, key string) []int {
+	v, ok := c.Get(key)
+	if !ok || v == nil {
+		return nil
+	}
+	ids, ok := v.([]int)
+	if !ok {
+		return nil
+	}
+	return ids
+}
+
 // Forward 按客户端协议承载一个请求的完整转发过程: 解析请求, 定位分组, 循环选目标请求上游, 直至提交响应或请求结束。
 func Forward(format llm.APIFormat) gin.HandlerFunc {
 	// 客户端协议同时定出入站转换器和请求协议位: 后者随请求状态推给界面, 也是每轮选择上游协议的首选。
@@ -261,6 +274,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		session := autoSessionID(c.GetHeader("X-Switchyard-Session-ID"))
 		raw.Headers.Del("X-Switchyard-Session-ID")
 		group = effectiveGroupForRequest(group, c.GetString("routing_preference"))
+		group = filterGroupByChannelGroups(group, contextIntSlice(c, "allowed_channel_group_ids"), contextIntSlice(c, "excluded_channel_group_ids"))
 
 		// 用户侧限流: RPM/TPM 按用户与 API Key 双维度一次预留, 触顶直接 429, 不产生日志行。
 		// 预留按估算 token 数, 请求结束时按真实用量结算; 生图正文可能是数 MB 的 base64, 与 token 无关, 按 1 计。

@@ -29,13 +29,16 @@ type ModelAutoAddRule struct {
 	PriceMax  string `json:"price_max" gorm:"size:32;not null;default:''"`  // 参考价上限, 空=回落全局。
 	MarkupMin string `json:"markup_min" gorm:"size:32;not null;default:''"` // 倍率下限, 空=回落全局。
 	MarkupMax string `json:"markup_max" gorm:"size:32;not null;default:''"` // 倍率上限, 空=回落全局。
-	Exclude   string `json:"exclude" gorm:"size:256;not null;default:''"`   // 排除正则, 空=回落全局。
-	Include   string `json:"include" gorm:"size:256;not null;default:''"`   // 白名单正则, 空=回落全局。
-	FillPrice string `json:"fill_price" gorm:"size:8;not null;default:''"`  // on | off | 空(回落全局)。
+	Exclude                string `json:"exclude" gorm:"size:256;not null;default:''"`                   // 排除正则, 空=回落全局。
+	Include                string `json:"include" gorm:"size:256;not null;default:''"`                   // 白名单正则, 空=回落全局。
+	FillPrice              string `json:"fill_price" gorm:"size:8;not null;default:''"`                  // on | min | off | 空(回落全局)。
+	ChannelGroupIDs        string `json:"channel_group_ids" gorm:"size:256;not null;default:''"`         // 限定允许自动添加的渠道分组 ID(逗号分隔), 空=不限。
+	ExcludeChannelGroupIDs string `json:"exclude_channel_group_ids" gorm:"size:256;not null;default:''"` // 排除自动添加的渠道分组 ID(逗号分隔), 空=不排除。
 }
 
 // 模型级条件的三态取值。
 const (
-	AutoAddRuleModeOn  = "on"
-	AutoAddRuleModeOff = "off"
+	AutoAddRuleModeOn   = "on"
+	AutoAddRuleModeOff  = "off"
+	AutoAddFillPriceMin = "min"
 )

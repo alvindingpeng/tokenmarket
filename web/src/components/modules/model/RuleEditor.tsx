@@ -13,6 +13,8 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconButton } from '@/components/common/IconButton';
 import { ruleIsEmpty, useModelAutoAddRules, useSaveModelAutoAddRule, type ModelAutoAddRule } from '@/api/model-rule';
+import { useChannelGroups } from '@/api/channel-group';
+import { formatGroupIDCsv, parseGroupIDCsv, toggleGroupID } from '@/components/modules/channel/groupFilter';
 import { cn } from '@/lib/utils';
 
 // EMPTY_RULE 是「什么都没设」的初值: 每个字段空串即回落全局默认。
@@ -25,6 +27,8 @@ const EMPTY_RULE: ModelAutoAddRule = {
     exclude: '',
     include: '',
     fill_price: '',
+    channel_group_ids: '',
+    exclude_channel_group_ids: '',
 };
 
 // 跟随全局在三态选择里用一个哨兵值表示 —— Radix Select 不接受空串当选项值。
@@ -52,6 +56,7 @@ export function ModelRuleEditor({
     const t = useTranslations('model.rule');
     const save = useSaveModelAutoAddRule();
     const { data: rules } = useModelAutoAddRules();
+    const { data: channelGroups = [] } = useChannelGroups();
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [draft, setDraft] = useState<ModelAutoAddRule>(rule ?? EMPTY_RULE);
@@ -167,17 +172,92 @@ export function ModelRuleEditor({
                         <Select
                             value={draft.fill_price === '' ? FOLLOW : draft.fill_price}
                             onValueChange={(value) =>
-                                setDraft({ ...draft, fill_price: value === FOLLOW ? '' : (value as 'on' | 'off') })
+                                setDraft({
+                                    ...draft,
+                                    fill_price: value === FOLLOW ? '' : (value as ModelAutoAddRule['fill_price']),
+                                })
                             }
                         >
                             <SelectTrigger className="h-8 rounded-lg text-sm"><SelectValue /></SelectTrigger>
                             <SelectContent className="rounded-lg">
                                 <SelectItem value={FOLLOW}>{t('modeFollow')}</SelectItem>
+                                <SelectItem value="min">{t('fillPriceMin')}</SelectItem>
                                 <SelectItem value="on">{t('switchOn')}</SelectItem>
                                 <SelectItem value="off">{t('switchOff')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </label>
+
+                    {channelGroups.length > 0 && (
+                        <>
+                            <div className="grid gap-1 text-xs text-muted-foreground">
+                                <span>{t('allowChannelGroups')}</span>
+                                <div className="flex flex-wrap gap-1">
+                                    {channelGroups.map((cg) => {
+                                        const selectedIds = parseGroupIDCsv(draft.channel_group_ids);
+                                        const active = selectedIds.includes(cg.id);
+                                        return (
+                                            <button
+                                                key={`allow-${cg.id}`}
+                                                type="button"
+                                                onClick={() =>
+                                                    setDraft({
+                                                        ...draft,
+                                                        channel_group_ids: formatGroupIDCsv(toggleGroupID(selectedIds, cg.id)),
+                                                    })
+                                                }
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                    active
+                                                        ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                                        : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                )}
+                                            >
+                                                <span
+                                                    className="size-1.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: cg.color || '#3b82f6' }}
+                                                />
+                                                {cg.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                            <div className="grid gap-1 text-xs text-muted-foreground">
+                                <span>{t('excludeChannelGroups')}</span>
+                                <div className="flex flex-wrap gap-1">
+                                    {channelGroups.map((cg) => {
+                                        const selectedIds = parseGroupIDCsv(draft.exclude_channel_group_ids);
+                                        const active = selectedIds.includes(cg.id);
+                                        return (
+                                            <button
+                                                key={`excl-${cg.id}`}
+                                                type="button"
+                                                onClick={() =>
+                                                    setDraft({
+                                                        ...draft,
+                                                        exclude_channel_group_ids: formatGroupIDCsv(toggleGroupID(selectedIds, cg.id)),
+                                                    })
+                                                }
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                                    active
+                                                        ? 'border-destructive bg-destructive/10 text-destructive font-medium'
+                                                        : 'border-border/70 text-muted-foreground hover:text-foreground'
+                                                )}
+                                            >
+                                                <span
+                                                    className="size-1.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: cg.color || '#3b82f6' }}
+                                                />
+                                                {cg.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </>
+                    )}
                 </div>
 
                 <p className="mt-2 text-[11px] leading-snug text-muted-foreground">{t('hint')}</p>

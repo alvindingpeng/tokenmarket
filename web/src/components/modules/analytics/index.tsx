@@ -10,6 +10,8 @@ import {
     useUserStatsTrend,
     useUserStatsLatency,
 } from '@/api/user-stats';
+import { useChannelGroupAnalytics } from '@/api/channel-group';
+import { useAuth } from '@/api/user';
 import { formatAmount, formatTokenCount } from '@/lib/format';
 import { customDateRange, effectiveGranularity, formatDate, getDateRange, isValidDateRange, PRESETS, rangeSpanDays, type Preset } from './dates';
 // 展示口径的纯函数单独成文件: 组件文件只导出组件才能保住 Fast Refresh,
@@ -115,6 +117,15 @@ export function AnalyticsPage({ initialPreset = 'today' }: { initialPreset?: Pre
     const trend = useUserStatsTrend({ ...dateRange, granularity: granularityForQuery });
     const models = useUserStatsModels(dateRange);
     const latency = useUserStatsLatency(dateRange);
+    const { role } = useAuth();
+    const canViewChannelGroups = role === 'admin' || role === 'reseller';
+    const cgAnalytics = useChannelGroupAnalytics(
+        {
+            start_date: dateRange.start_date?.slice(0, 10),
+            end_date: dateRange.end_date?.slice(0, 10),
+        },
+        canViewChannelGroups
+    );
 
     const trendData = trend.data ?? [];
     const modelRows = models.data ?? [];
@@ -494,6 +505,54 @@ export function AnalyticsPage({ initialPreset = 'today' }: { initialPreset?: Pre
                     </div>
                 </div>
             </PanelBody>
+
+            {canViewChannelGroups && (cgAnalytics.data?.items?.length ?? 0) > 0 && (
+                <div className="rounded-3xl border border-border bg-card p-4 space-y-3">
+                    <h3 className="text-sm font-medium">{t('channelGroups.title')}</h3>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                            <thead>
+                                <tr className="border-b border-border/60 text-left text-muted-foreground">
+                                    <th className="py-2 pr-3 font-medium">{t('channelGroups.name')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.channels')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.requests')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.successRate')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.tokens')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.userCost')}</th>
+                                    <th className="py-2 px-2 text-right font-medium">{t('channelGroups.supplyCost')}</th>
+                                    <th className="py-2 pl-2 text-right font-medium">{t('channelGroups.profit')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {cgAnalytics.data!.items.map((item) => (
+                                    <tr key={item.group_id} className="border-b border-border/40 last:border-0">
+                                        <td className="py-2 pr-3 font-medium">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <span
+                                                    className="size-2 rounded-full shrink-0"
+                                                    style={{ backgroundColor: item.color || '#94a3b8' }}
+                                                />
+                                                {item.group_id === 0 ? t('channelGroups.ungrouped') : item.group_name}
+                                            </span>
+                                        </td>
+                                        <td className="py-2 px-2 text-right tabular-nums">{item.channel_count}</td>
+                                        <td className="py-2 px-2 text-right tabular-nums">{item.request_count}</td>
+                                        <td className="py-2 px-2 text-right tabular-nums">
+                                            {item.request_count > 0 ? `${(item.success_rate * 100).toFixed(1)}%` : '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-right tabular-nums">
+                                            {formatTokenCount(item.input_tokens + item.output_tokens)}
+                                        </td>
+                                        <td className="py-2 px-2 text-right tabular-nums">{formatAmount(item.user_cost)}</td>
+                                        <td className="py-2 px-2 text-right tabular-nums">{formatAmount(item.supply_cost)}</td>
+                                        <td className="py-2 pl-2 text-right tabular-nums font-medium">{formatAmount(item.profit)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

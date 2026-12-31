@@ -147,6 +147,7 @@ export type ChannelGrant = {
 export type ChannelGrantCandidate = {
     id: number; // 代表授权主键，分组成员按它引用。
     channel_id: number;
+    channel_group_ids?: number[];
     channel_model_id?: number; // 渠道模型主键，同一渠道同一模型只出一条候选。
     channel_name: string; // 非自有渠道此值为发布方的唯一编码，不暴露真实渠道名。
     model_name: string;
@@ -232,6 +233,7 @@ export type ChannelDetail = {
     models: string[]; // 上游模型名称。
     model_contexts?: Record<string, number>; // 采集到的上下文窗口，单位为 token。
     grants: ChannelGrant[];
+    channel_group_ids?: number[];
     proxy: boolean;
     custom_header: CustomHeader[];
     param_override: string;
@@ -299,6 +301,7 @@ export type ChannelStats = StatsMetrics & {
     // 单次成功也不会提前解除它——只有到期或人工恢复。
     disabled_until?: string | null;
     broken_key_names?: string[];
+    channel_group_ids?: number[];
     models: ChannelModelStats[];
 };
 
@@ -362,6 +365,7 @@ export type ChannelStatsFormatted = {
     // 渠道级额度暂停的截止时间，未暂停为 null；与模型级 disabledUntil 同风格，界面按剩余时长展示。
     disabledUntil: string | null;
     broken_key_names?: string[];
+    channel_group_ids?: number[];
     models: ChannelModelStatsFormatted[];
     formatted: StatsMetricsFormatted;
 };
@@ -498,6 +502,7 @@ const channelStatsFormattedQueryOptions = queryOptions({
         observation_until: item.observation_until ?? null,
         disabledUntil: item.disabled_until ?? null,
         broken_key_names: item.broken_key_names ?? [],
+        channel_group_ids: item.channel_group_ids ?? [],
         models: item.models.map((channelModel) => ({
             model_id: channelModel.model_id,
             model_name: channelModel.model_name,

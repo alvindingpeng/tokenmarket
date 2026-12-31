@@ -48,6 +48,7 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
             >
                 <GroupEditor
                     key={`edit-group-${group.id}`}
+                    groupId={group.id}
                     initial={{
                         name: group.name,
                         mode: group.mode,

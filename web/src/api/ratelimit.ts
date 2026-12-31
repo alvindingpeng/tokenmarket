@@ -5,7 +5,7 @@ import { POLL_FAST, POLL_SLOW } from '@/lib/polling';
 /**
  * RateScopeType 限流范围类型; 越具体越优先。
  */
-export type RateScopeType = 'system' | 'user' | 'api_key' | 'group' | 'channel' | 'channel_key' | 'channel_model';
+export type RateScopeType = 'system' | 'user' | 'api_key' | 'group' | 'channel' | 'channel_group' | 'channel_key' | 'channel_model';
 
 /**
  * RateLimitPolicy 一条限流策略; rpm/tpm 为 0 表示该维度不限。

@@ -130,9 +130,11 @@ func pickCanaryItem(group model.Group) (model.GroupItem, bool) {
 }
 
 type pickOptions struct {
-	preferredItemID  int
-	statefulNoSwitch bool
-	overflowAllowed  bool
+	preferredItemID    int
+	statefulNoSwitch   bool
+	overflowAllowed    bool
+	noMutateRouteState bool
+	restrictItemIDs    map[int]bool
 }
 
 func channelConcurrencyUsage(channelID int) (active, limit int64, capped bool) {
@@ -255,7 +257,104 @@ func pickGroupItem(group model.Group, preferred ...int) model.GroupItem {
 //   - Stateful/signed continuations and wait_only mode never switch away from a
 //     concurrency-saturated primary channel.
 //   - Manual mode stays strict unless concurrency_overflow_mode is explicitly set.
+// filterGroupByChannelGroups restricts a request-local group copy to channels matching
+// the API key's allowed and excluded channel group lists.
+func filterGroupByChannelGroups(group model.Group, allowedIDs, excludedIDs []int) model.Group {
+	if len(allowedIDs) == 0 && len(excludedIDs) == 0 {
+		return group
+	}
+	allowedItemIDs := make(map[int]struct{}, len(group.Items))
+	filtered := make([]model.GroupItem, 0, len(group.Items))
+	for _, item := range group.Items {
+		if len(allowedIDs) > 0 && !op.ChannelInAnyGroup(item.ChannelID, allowedIDs) {
+			continue
+		}
+		if len(excludedIDs) > 0 && op.ChannelInAnyGroup(item.ChannelID, excludedIDs) {
+			continue
+		}
+		allowedItemIDs[item.ID] = struct{}{}
+		filtered = append(filtered, item)
+	}
+	group.Items = filtered
+	if group.ActiveItemID != 0 {
+		if _, ok := allowedItemIDs[group.ActiveItemID]; !ok {
+			group.ActiveItemID = 0
+		}
+	}
+	if group.RelayConfig.CanaryItemID != 0 {
+		if _, ok := allowedItemIDs[group.RelayConfig.CanaryItemID]; !ok {
+			group.RelayConfig.CanaryItemID = 0
+		}
+	}
+	if group.RelayConfig.StandbyGrantID != 0 {
+		keepStandby := false
+		for _, item := range filtered {
+			if item.ChannelGrantID == group.RelayConfig.StandbyGrantID {
+				keepStandby = true
+				break
+			}
+		}
+		if !keepStandby {
+			group.RelayConfig.StandbyGrantID = 0
+		}
+	}
+	return group
+}
+
+func splitPrimaryChannelGroupItems(group model.Group) (primary, overflow []model.GroupItem) {
+	primaryGroups := group.RelayConfig.PrimaryChannelGroupIDs
+	if len(primaryGroups) == 0 || group.Mode == model.GroupModeManual {
+		return nil, nil
+	}
+	for _, item := range group.Items {
+		if op.ChannelInAnyGroup(item.ChannelID, primaryGroups) {
+			primary = append(primary, item)
+		} else {
+			overflow = append(overflow, item)
+		}
+	}
+	if len(primary) == 0 || len(overflow) == 0 {
+		return nil, nil
+	}
+	return primary, overflow
+}
+
 func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.GroupItem, bool, bool) {
+	// Tiered primary channel group routing: try primary group pool first, then spill to remaining members.
+	// Pass the full group to pickGroupItemWithOverflowCore with restrictItemIDs so groupRouteLocked
+	// never prunes cooldowns or CurrentItemID belonging to the other tier.
+	if primaryItems, overflowItems := splitPrimaryChannelGroupItems(group); len(primaryItems) > 0 {
+		primaryIDs := make(map[int]bool, len(primaryItems))
+		for _, item := range primaryItems {
+			primaryIDs[item.ID] = true
+		}
+		primaryOpts := opts
+		primaryOpts.restrictItemIDs = primaryIDs
+		chosen, primarySpill, primaryBlocked := pickGroupItemWithOverflowCore(group, primaryOpts)
+		if chosen.ID != 0 {
+			return chosen, primarySpill, primaryBlocked
+		}
+		if opts.statefulNoSwitch || !opts.overflowAllowed {
+			return model.GroupItem{}, false, primaryBlocked
+		}
+		overflowIDs := make(map[int]bool, len(overflowItems))
+		for _, item := range overflowItems {
+			overflowIDs[item.ID] = true
+		}
+		overflowOpts := opts
+		overflowOpts.preferredItemID = 0
+		overflowOpts.noMutateRouteState = true
+		overflowOpts.restrictItemIDs = overflowIDs
+		chosen, _, overflowBlocked := pickGroupItemWithOverflowCore(group, overflowOpts)
+		if chosen.ID != 0 {
+			return chosen, true, primaryBlocked || overflowBlocked
+		}
+		return model.GroupItem{}, false, primaryBlocked || overflowBlocked
+	}
+	return pickGroupItemWithOverflowCore(group, opts)
+}
+
+func pickGroupItemWithOverflowCore(group model.Group, opts pickOptions) (model.GroupItem, bool, bool) {
 	if group.Mode == model.GroupModeManual {
 		active := itemOf(group, group.ActiveItemID)
 		if active.ID != 0 && active.Available && !upstreamItemLimited(active) && !upstreamItemBlockedByPolicy(active) {
@@ -299,16 +398,18 @@ func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.Group
 	primaryConcurrencyBlocked := false
 	// 亲和期内沿用当前成员, 不提前探测已恢复的高优先级成员。
 	if group.AutoRequestCosts == nil && group.RequestRoutingPreference == "" && route.CurrentItemID != 0 && route.AffinityUntil > now {
-		current := itemOf(group, route.CurrentItemID)
-		_, cooling := route.Cooldowns[current.ID]
-		if current.ID != 0 && current.Available && !cooling && route.ProbeItemID != current.ID {
-			if upstreamItemBlockedByPolicy(current) {
-				primaryConcurrencyBlocked = true
-				if noSwitch {
-					return model.GroupItem{}, false, true
+		if opts.restrictItemIDs == nil || opts.restrictItemIDs[route.CurrentItemID] {
+			current := itemOf(group, route.CurrentItemID)
+			_, cooling := route.Cooldowns[current.ID]
+			if current.ID != 0 && current.Available && !cooling && route.ProbeItemID != current.ID {
+				if upstreamItemBlockedByPolicy(current) {
+					primaryConcurrencyBlocked = true
+					if noSwitch {
+						return model.GroupItem{}, false, true
+					}
+				} else if !upstreamItemLimited(current) {
+					return current, false, false
 				}
-			} else if !upstreamItemLimited(current) {
-				return current, false, false
 			}
 		}
 	}
@@ -321,6 +422,9 @@ func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.Group
 	for i := range group.Items {
 		item := &group.Items[i]
 		if !item.Available {
+			continue
+		}
+		if opts.restrictItemIDs != nil && !opts.restrictItemIDs[item.ID] {
 			continue
 		}
 		if upstreamItemBlockedByPolicy(*item) {
@@ -380,8 +484,8 @@ func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.Group
 		publishRouteLocked(route)
 		return chosen, false, false
 	}
-	overflowSpill := primaryConcurrencyBlocked || (anyPolicyBlocked && chosen.Priority > bestBlockedPriority)
-	if group.AutoRequestCosts == nil && !overflowSpill {
+	overflowSpill := primaryConcurrencyBlocked || (anyPolicyBlocked && chosen.Priority > bestBlockedPriority) || opts.noMutateRouteState
+	if group.AutoRequestCosts == nil && !overflowSpill && !opts.noMutateRouteState {
 		if explore, ok := coldStartExplore(group, candidates, chosen, route); ok {
 			chosen = explore
 		}
@@ -389,7 +493,7 @@ func pickGroupItemWithOverflow(group model.Group, opts pickOptions) (model.Group
 	// Crucial overflow rule: transient concurrency spill MUST NOT hijack group
 	// affinity or overwrite CurrentItemID, so traffic snaps back as soon as the
 	// primary channel frees a slot.
-	if !overflowSpill {
+	if !overflowSpill && !opts.noMutateRouteState {
 		route.CurrentItemID = chosen.ID
 		publishRouteLocked(route)
 	}

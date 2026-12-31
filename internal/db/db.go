@@ -100,6 +100,8 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.ChannelKeyUsageBucket{},
 		&model.ChannelModel{},
 		&model.ChannelGrant{},
+		&model.ChannelGroup{},
+		&model.ChannelGroupMember{},
 		&model.Group{},
 		&model.GroupItem{},
 		&model.LLMInfo{},

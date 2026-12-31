@@ -9,6 +9,7 @@ const (
 	RateScopeAPIKey       string = "api_key"       // 按 API Key。
 	RateScopeGroup        string = "group"         // 按分组。
 	RateScopeChannel      string = "channel"       // 按渠道。
+	RateScopeChannelGroup string = "channel_group" // 按渠道分组(池级共享限流)。
 	RateScopeChannelKey   string = "channel_key"   // 按渠道凭据(上游侧)。
 	RateScopeChannelModel string = "channel_model" // 按渠道模型(上游侧)。
 )
@@ -16,7 +17,7 @@ const (
 // IsValidRateScope 判断限流范围标识是否受支持。
 func IsValidRateScope(scope string) bool {
 	switch scope {
-	case RateScopeSystem, RateScopeUser, RateScopeAPIKey, RateScopeGroup, RateScopeChannel, RateScopeChannelKey, RateScopeChannelModel:
+	case RateScopeSystem, RateScopeUser, RateScopeAPIKey, RateScopeGroup, RateScopeChannel, RateScopeChannelGroup, RateScopeChannelKey, RateScopeChannelModel:
 		return true
 	}
 	return false

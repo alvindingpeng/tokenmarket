@@ -4,6 +4,8 @@ import { useTranslations } from 'use-intl';
 import { Coins, Copy, ExternalLink, Link2, PackageCheck, RefreshCw, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useChannelStats, type ChannelStatsFormatted, accountList, type AccountListEntry } from '@/api/channel';
+import { useChannelGroups } from '@/api/channel-group';
+import { matchesChannelGroupFilter, type ChannelGroupFilterValue } from '@/components/modules/channel/groupFilter';
 import {
     useApplyChannelReprice,
     useChannelListings,
@@ -744,7 +746,10 @@ function shareCodeNumber(code: string): number {
 // Share 渲染发布管理正文: 渠道商发布自己的渠道, 管理员可发布任意渠道。
 export default function Share() {
     const t = useTranslations('share');
+    const tGroups = useTranslations('channel.groups');
     const { data: statsData, isLoading, isError } = useChannelStats();
+    const { data: channelGroups = [] } = useChannelGroups();
+    const [groupFilter, setGroupFilter] = useState<ChannelGroupFilterValue>('all');
     // 账号健康度是增强信息: 拉取失败或为空时静默, 不影响页面主体(那是发布闸门的职责)。
     // 与账号页共用 ['account-list'] queryKey, 缓存一份不重复拉。
     const { data: accountData } = useQuery({
@@ -766,7 +771,7 @@ export default function Share() {
     // channels 按固定次序稳定排序, 保证每次打开页面卡片顺序一致(此前依赖后端返回序, 结果随机):
     // 1) 已发布(shared)优先; 2) 启用(enabled)优先; 3) 分享编码数字升序; 4) 渠道名升序兜底。
     const channels = useMemo(() => {
-        const rows = statsData ?? [];
+        const rows = (statsData ?? []).filter((ch) => matchesChannelGroupFilter(ch.channel_group_ids, groupFilter));
         return [...rows].sort((a, b) => {
             if (a.shared !== b.shared) return a.shared ? -1 : 1;
             if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
@@ -774,7 +779,12 @@ export default function Share() {
             if (codeDiff !== 0) return codeDiff;
             return a.channel_name.localeCompare(b.channel_name, undefined, { numeric: true, sensitivity: 'base' });
         });
-    }, [statsData]);
+    }, [statsData, groupFilter]);
+
+    const ungroupedCount = useMemo(
+        () => (statsData ?? []).filter((ch) => (ch.channel_group_ids?.length ?? 0) === 0).length,
+        [statsData]
+    );
 
     if (isError) {
         return <p className="py-12 text-center text-sm text-muted-foreground">{t('loadFailed')}</p>;
@@ -782,17 +792,69 @@ export default function Share() {
     if (isLoading) {
         return <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>;
     }
-    if (channels.length === 0) {
+    if ((statsData ?? []).length === 0) {
         return <p className="py-12 text-center text-sm text-muted-foreground">{t('empty')}</p>;
     }
 
     return (
         // h-full + overflow-y-auto: 页面切换层是 absolute inset-0, 外层不会跟着内容长高,
         // 因此这一层必须自己滚, 否则内容超出视口后拖不动(手机上只能看到顶部一屏)。
-        <div className="grid h-full grid-cols-1 content-start gap-4 overflow-y-auto overscroll-contain sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3">
-            {channels.map((channel) => (
-                <ShareCard key={channel.channel_id} channel={channel} accounts={accountsByChannel.get(channel.channel_id)} />
-            ))}
+        <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain">
+            {channelGroups.length > 0 && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <button
+                        type="button"
+                        onClick={() => setGroupFilter('all')}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                            groupFilter === 'all'
+                                ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                        )}
+                    >
+                        {tGroups('filterAll')}
+                        <span className="tabular-nums opacity-70">{(statsData ?? []).length}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setGroupFilter('ungrouped')}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                            groupFilter === 'ungrouped'
+                                ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                        )}
+                    >
+                        {tGroups('filterUngrouped')}
+                        <span className="tabular-nums opacity-70">{ungroupedCount}</span>
+                    </button>
+                    {channelGroups.map((cg) => (
+                        <button
+                            key={cg.id}
+                            type="button"
+                            onClick={() => setGroupFilter(cg.id)}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                groupFilter === cg.id
+                                    ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                    : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                            )}
+                        >
+                            <span
+                                className="size-2 rounded-full shrink-0"
+                                style={{ backgroundColor: cg.color || '#3b82f6' }}
+                            />
+                            {cg.name}
+                            <span className="tabular-nums opacity-70">{cg.channel_count}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            <div className="grid grid-cols-1 content-start gap-4 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3">
+                {channels.map((channel) => (
+                    <ShareCard key={channel.channel_id} channel={channel} accounts={accountsByChannel.get(channel.channel_id)} />
+                ))}
+            </div>
         </div>
     );
 }

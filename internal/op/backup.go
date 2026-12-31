@@ -56,6 +56,12 @@ func DBExportAll(ctx context.Context) (*model.DBDump, error) {
 	if err := conn.Find(&d.ChannelGrants).Error; err != nil {
 		return nil, fmt.Errorf("export channel_grants: %w", err)
 	}
+	if err := conn.Find(&d.ChannelGroups).Error; err != nil {
+		return nil, fmt.Errorf("export channel_groups: %w", err)
+	}
+	if err := conn.Find(&d.ChannelGroupMembers).Error; err != nil {
+		return nil, fmt.Errorf("export channel_group_members: %w", err)
+	}
 	if err := conn.Find(&d.GroupItems).Error; err != nil {
 		return nil, fmt.Errorf("export group_items: %w", err)
 	}
@@ -157,6 +163,16 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		} else {
 			res.RowsAffected["channel_grants"] = n
 		}
+		if n, err := createUpsertAll(tx, dump.ChannelGroups, []clause.Column{{Name: "id"}}); err != nil {
+			return fmt.Errorf("import channel_groups: %w", err)
+		} else {
+			res.RowsAffected["channel_groups"] = n
+		}
+		if n, err := createDoNothing(tx, dump.ChannelGroupMembers); err != nil {
+			return fmt.Errorf("import channel_group_members: %w", err)
+		} else {
+			res.RowsAffected["channel_group_members"] = n
+		}
 		if n, err := createDoNothing(tx, dump.GroupItems); err != nil {
 			return fmt.Errorf("import group_items: %w", err)
 		} else {
@@ -203,6 +219,9 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(dump.ChannelGroups) > 0 || len(dump.ChannelGroupMembers) > 0 {
+		_ = channelGroupRefreshCache(ctx)
 	}
 	return res, nil
 }

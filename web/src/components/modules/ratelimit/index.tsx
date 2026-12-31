@@ -16,13 +16,14 @@ import {
 import { useAPIKeyList } from '@/api/apikey';
 import { useGroupList } from '@/api/group';
 import { useChannelStats } from '@/api/channel';
+import { useChannelGroups } from '@/api/channel-group';
 import { useUserList } from '@/api/usermanage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 
-const SCOPE_TYPES: RateScopeType[] = ['system', 'user', 'api_key', 'group', 'channel', 'channel_key', 'channel_model'];
+const SCOPE_TYPES: RateScopeType[] = ['system', 'user', 'api_key', 'group', 'channel', 'channel_group', 'channel_key', 'channel_model'];
 
 function formatTime(value: string): string {
     const date = new Date(value);
@@ -45,6 +46,7 @@ export default function RateLimit() {
     const { data: keyData } = useAPIKeyList();
     const { data: groupData } = useGroupList();
     const { data: channelData } = useChannelStats();
+    const { data: channelGroupData } = useChannelGroups();
     const savePolicy = useSaveRatePolicy();
     const deletePolicy = useDeleteRatePolicy();
     const inspect = useRateInspect(inspectScope.type, inspectScope.id, inspectScope.model);
@@ -62,8 +64,9 @@ export default function RateLimit() {
         (keyData ?? []).forEach((item) => { map['api_key:' + item.id] = item.name; });
         (groupData ?? []).forEach((item: { id: number; name: string }) => { map['group:' + item.id] = item.name; });
         (channelData ?? []).forEach((item) => { map['channel:' + item.channel_id] = item.channel_name; });
+        (channelGroupData ?? []).forEach((item) => { map['channel_group:' + item.id] = item.name; });
         return map;
-    }, [userData, keyData, groupData, channelData]);
+    }, [userData, keyData, groupData, channelData, channelGroupData]);
 
     // 范围目标候选: 有列表的范围用下拉, 其余(凭据/渠道模型)直接填主键。
     const scopeOptions = useMemo(() => {
@@ -76,10 +79,12 @@ export default function RateLimit() {
                 return (groupData ?? []).map((item: { id: number; name: string }) => ({ value: item.id, label: item.name }));
             case 'channel':
                 return (channelData ?? []).map((item) => ({ value: item.channel_id, label: item.channel_name }));
+            case 'channel_group':
+                return (channelGroupData ?? []).map((item) => ({ value: item.id, label: item.name }));
             default:
                 return [];
         }
-    }, [editing?.scope_type, userData, keyData, groupData, channelData]);
+    }, [editing?.scope_type, userData, keyData, groupData, channelData, channelGroupData]);
 
     const policies = (policyData?.items ?? []).filter((item) => !filterScope || item.scope_type === filterScope);
 

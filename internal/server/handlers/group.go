@@ -60,7 +60,34 @@ func init() {
 		AddRoute(
 			router.NewRoute("/delete/:id", http.MethodDelete).
 				Handle(deleteGroup),
+		).
+		AddRoute(
+			router.NewRoute("/sync-channel-groups/:id", http.MethodPost).
+				Allow(model.RoleAdmin, model.RoleReseller).
+				Handle(syncGroupChannelGroups),
 		)
+}
+
+func syncGroupChannelGroups(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	scope := scopeOf(c)
+	added, err := op.GroupAutoSyncByGroupID(c.Request.Context(), id, scope)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	group, getErr := op.GroupGet(id, scope)
+	if getErr != nil {
+		resp.Success(c, gin.H{"added": added})
+		return
+	}
+	response := groupResponse{Group: group, Runtime: relay.RouteStateOf(group)}
+	publishGroupEvent(groupEvent{Name: "changed", Data: response, ownerID: group.UserID})
+	resp.Success(c, gin.H{"added": added, "group": response})
 }
 
 func saveGroupContextOverride(c *gin.Context) {

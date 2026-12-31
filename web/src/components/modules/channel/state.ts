@@ -25,6 +25,7 @@ export type ChannelFormState = {
     base_url: string;
     enabled: boolean;
     max_concurrency: number;
+    channel_group_ids: number[];
     proxy: boolean;
     openai_chat_completion_path: string;
     openai_response_path: string;
@@ -167,6 +168,7 @@ export const emptyFormState: ChannelFormState = {
     base_url: '',
     enabled: true,
     max_concurrency: 0,
+    channel_group_ids: [],
     proxy: false,
     openai_chat_completion_path: '/v1/chat/completions',
     openai_response_path: '/v1/responses',
@@ -221,6 +223,7 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         base_url: channel.base_url,
         enabled: channel.enabled,
         max_concurrency: channel.max_concurrency ?? 0,
+        channel_group_ids: channel.channel_group_ids ? [...channel.channel_group_ids] : [],
         proxy: channel.proxy,
         openai_chat_completion_path: channel.openai_chat_completion_path,
         openai_response_path: channel.openai_response_path,
@@ -340,6 +343,7 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
     return {
         ...toChannelConfig(state),
         id,
+        channel_group_ids: [...state.channel_group_ids],
         gemini_project: state.gemini_project?.trim() || undefined,
         // 讯飞三项写侧恒带, 与读侧的可能缺省相反: 后端整体替换凭据, 少带一项会被当作清空。
         keys: state.keys.map(({

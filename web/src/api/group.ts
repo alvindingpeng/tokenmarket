@@ -66,6 +66,9 @@ export interface GroupRelayConfig {
     canary_percent: number; // 命中灰度的流量百分比 0-100。
     canary_user_ids: number[]; // 显式灰度用户: 非空时这些用户恒定走灰度, 优先于比例。
     canary_per_request: boolean; // false=按 API Key 粘性分桶(同一 Key 结果稳定), true=每请求重新抽样。
+    auto_sync_channel_group_ids?: number[];
+    auto_sync_model_pattern?: string;
+    primary_channel_group_ids?: number[];
 }
 
 export type ConcurrencyOverflowMode = 'switch' | 'wait_then_switch' | 'wait_only';
@@ -102,6 +105,16 @@ export interface GroupMetrics {
 }
 
 // useGroupMetrics 轮询分组成员的实时选路指标与综合评分; 未指定分组时不请求, 由 MemberStatus 按成员取用。
+export function useSyncGroupChannelGroups() {
+    return useMutation({
+        mutationFn: (groupId: number) =>
+            apiRequest<{ added: number }>(`/api/v1/group/sync-channel-groups/${groupId}`, { method: 'POST' }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: groupListQueryOptions.queryKey });
+        },
+    });
+}
+
 export function useGroupMetrics(groupId?: number) {
     return useQuery({
         queryKey: ['group', 'metrics', groupId],

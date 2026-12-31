@@ -277,6 +277,9 @@ func publishChannel(c *gin.Context) {
 		return
 	}
 	audit(c, "channel.publish", fmt.Sprintf("channel#%d", channel.ID), fmt.Sprintf("shared=%v share_code=%s", channel.Shared, channel.ShareCode))
+	if channel.Shared {
+		_, _ = op.GroupAutoSyncForChannel(c.Request.Context(), channel.ID)
+	}
 	resp.Success(c, gin.H{"id": channel.ID, "shared": channel.Shared, "share_code": channel.ShareCode})
 }
 
@@ -379,6 +382,7 @@ func updateChannelModelListings(c *gin.Context) {
 		}
 		audit(c, "channel.model-price", fmt.Sprintf("channel#%d", request.ID), strings.Join(parts, "; "))
 	}
+	_, _ = op.GroupAutoSyncForChannel(c.Request.Context(), request.ID)
 	resp.Success(c, gin.H{"changed": changes})
 }
 

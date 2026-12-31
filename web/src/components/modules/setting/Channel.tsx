@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
+import { useChannelGroups } from '@/api/channel-group';
+import { formatGroupIDCsv, parseGroupIDCsv, toggleGroupID } from '@/components/modules/channel/groupFilter';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -24,6 +26,7 @@ const CHANNEL_KEYS = [
     SettingKey.AutoAddBackground,
     SettingKey.AutoAddInterval,
     SettingKey.AutoAddScope,
+    SettingKey.AutoAddChannelGroups,
 ] as const;
 
 // rowClass 是「说明在左、控件在右」的统一行布局, 与运维设置卡片保持一致。
@@ -35,6 +38,7 @@ const dividerClass = 'border-t border-border/60';
 export function SettingChannel() {
     const t = useTranslations('channel.settings');
     const { data: settings } = useSettingList();
+    const { data: channelGroups = [] } = useChannelGroups();
     const setSetting = useSetSetting();
 
     // 服务端设置是唯一权威: 已保存值直接派生, 本地只存草稿。
@@ -257,6 +261,43 @@ export function SettingChannel() {
                         { value: 'flagged', label: t('autoAdd.scopeFlagged') },
                         { value: 'approved', label: t('autoAdd.scopeApproved') },
                     ])}
+                    {channelGroups.length > 0 && (
+                        <div className={cn(rowClass, dividerClass)}>
+                            <div className="min-w-0">
+                                <Label className="text-sm font-medium">{t('autoAdd.channelGroups')}</Label>
+                                <p className="text-xs text-muted-foreground">{t('autoAdd.channelGroupsHint')}</p>
+                            </div>
+                            <div className="flex flex-wrap justify-end gap-1.5 max-w-md">
+                                {channelGroups.map((cg) => {
+                                    const selectedIds = parseGroupIDCsv(values[SettingKey.AutoAddChannelGroups]);
+                                    const active = selectedIds.includes(cg.id);
+                                    return (
+                                        <button
+                                            key={cg.id}
+                                            type="button"
+                                            onClick={() => {
+                                                const nextCsv = formatGroupIDCsv(toggleGroupID(selectedIds, cg.id));
+                                                setDraft((prev) => ({ ...prev, [SettingKey.AutoAddChannelGroups]: nextCsv }));
+                                                save(SettingKey.AutoAddChannelGroups, nextCsv);
+                                            }}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                                active
+                                                    ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                                    : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                                            )}
+                                        >
+                                            <span
+                                                className="size-2 rounded-full shrink-0"
+                                                style={{ backgroundColor: cg.color || '#3b82f6' }}
+                                            />
+                                            {cg.name}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
                 </>
             )}
         </div>

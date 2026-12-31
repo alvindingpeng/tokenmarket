@@ -44,6 +44,8 @@ func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
 		return err
 	}
 	key.AllowedIPs = allowedIPs
+	key.AllowedChannelGroupIDs = model.NormalizePositiveIntIDs(key.AllowedChannelGroupIDs)
+	key.ExcludedChannelGroupIDs = model.NormalizePositiveIntIDs(key.ExcludedChannelGroupIDs)
 	key.ModelMapping = model.NormalizeModelMapping(key.ModelMapping)
 	if key.RPM < 0 || key.TPM < 0 || key.Concurrent < 0 {
 		return fmt.Errorf("rate limits must be non-negative")
@@ -209,6 +211,14 @@ func APIKeyUpdate(id int, req *model.APIKeyUpdateRequest, scope model.Scope, ctx
 		updated.AllowedIPs = ips
 		selectFields = append(selectFields, "allowed_ips")
 	}
+	if req.AllowedChannelGroupIDs != nil {
+		updated.AllowedChannelGroupIDs = model.NormalizePositiveIntIDs(*req.AllowedChannelGroupIDs)
+		selectFields = append(selectFields, "allowed_channel_group_ids")
+	}
+	if req.ExcludedChannelGroupIDs != nil {
+		updated.ExcludedChannelGroupIDs = model.NormalizePositiveIntIDs(*req.ExcludedChannelGroupIDs)
+		selectFields = append(selectFields, "excluded_channel_group_ids")
+	}
 	if req.ModelMapping != nil {
 		updated.ModelMapping = model.NormalizeModelMapping(*req.ModelMapping)
 		selectFields = append(selectFields, "model_mapping")
@@ -249,6 +259,8 @@ func APIKeyUpdate(id int, req *model.APIKeyUpdateRequest, scope model.Scope, ctx
 		writes.QuotaOutputTokens = updated.QuotaOutputTokens
 		writes.QuotaResetHour = updated.QuotaResetHour
 		writes.AllowedIPs = updated.AllowedIPs
+		writes.AllowedChannelGroupIDs = updated.AllowedChannelGroupIDs
+		writes.ExcludedChannelGroupIDs = updated.ExcludedChannelGroupIDs
 		writes.ModelMapping = updated.ModelMapping
 		writes.RPM = updated.RPM
 		writes.TPM = updated.TPM

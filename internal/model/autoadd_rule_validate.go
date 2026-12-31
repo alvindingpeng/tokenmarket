@@ -47,9 +47,19 @@ func (r *ModelAutoAddRule) Normalize() error {
 		return err
 	}
 	r.FillPrice = lowerTrim(r.FillPrice)
-	if r.FillPrice != "" && r.FillPrice != AutoAddRuleModeOn && r.FillPrice != AutoAddRuleModeOff {
-		return errAutoAddRuleMode
+	if r.FillPrice != "" && r.FillPrice != AutoAddRuleModeOn && r.FillPrice != AutoAddFillPriceMin && r.FillPrice != AutoAddRuleModeOff {
+		return fmt.Errorf("fill_price must be on, min, or off")
 	}
+	allowIDs, err := ParsePositiveIntCSV(r.ChannelGroupIDs)
+	if err != nil {
+		return fmt.Errorf("channel_group_ids: %w", err)
+	}
+	r.ChannelGroupIDs = FormatPositiveIntCSV(allowIDs)
+	excludeIDs, err := ParsePositiveIntCSV(r.ExcludeChannelGroupIDs)
+	if err != nil {
+		return fmt.Errorf("exclude_channel_group_ids: %w", err)
+	}
+	r.ExcludeChannelGroupIDs = FormatPositiveIntCSV(excludeIDs)
 	return nil
 }
 
@@ -58,7 +68,8 @@ func (r *ModelAutoAddRule) Normalize() error {
 func (r ModelAutoAddRule) Empty() bool {
 	return r.Mode == "" && r.PriceMin == "" && r.PriceMax == "" &&
 		r.MarkupMin == "" && r.MarkupMax == "" &&
-		r.Exclude == "" && r.Include == "" && r.FillPrice == ""
+		r.Exclude == "" && r.Include == "" && r.FillPrice == "" &&
+		r.ChannelGroupIDs == "" && r.ExcludeChannelGroupIDs == ""
 }
 
 // lowerTrim 小写去空白: 模型名与三态值统一走小写比较, 上游返回的模型名大小写不稳定。

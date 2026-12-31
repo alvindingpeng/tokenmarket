@@ -139,6 +139,8 @@ func APIKeyAuth() gin.HandlerFunc {
 		c.Set("supported_models", apiKeyObj.SupportedModels)
 		c.Set("model_mapping", apiKeyObj.ModelMapping)
 		c.Set("routing_preference", apiKeyObj.RoutingPreference)
+		c.Set("allowed_channel_group_ids", apiKeyObj.AllowedChannelGroupIDs)
+		c.Set("excluded_channel_group_ids", apiKeyObj.ExcludedChannelGroupIDs)
 		c.Set("api_key_id", apiKeyObj.ID)
 		c.Set("api_key_user_id", int(apiKeyObj.UserID))
 		c.Set("api_key_org_id", int(apiKeyObj.OrgID))

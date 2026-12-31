@@ -220,6 +220,13 @@ func GroupCreate(req *model.GroupCreateRequest, scope model.Scope, ctx context.C
 	}
 	groupCache.Set(group.ID, group)
 	groupNameIndex.Set(groupIndexKey(group.UserID, group.Name), group.ID)
+	if len(group.RelayConfig.AutoSyncChannelGroupIDs) > 0 {
+		if _, err := GroupAutoSyncByGroupID(ctx, group.ID, scope); err == nil {
+			if refreshed, ok := groupCache.Get(group.ID); ok {
+				group = refreshed
+			}
+		}
+	}
 	snapshot := groupSnapshot(group, scope)
 	return &snapshot, nil
 }
@@ -366,6 +373,13 @@ func GroupUpdate(id int, req *model.GroupUpdateRequest, scope model.Scope, ctx c
 	groupNameIndex.Set(groupIndexKey(group.UserID, group.Name), group.ID)
 	if oldName != group.Name {
 		groupNameIndex.Del(groupIndexKey(group.UserID, oldName))
+	}
+	if len(group.RelayConfig.AutoSyncChannelGroupIDs) > 0 {
+		if _, err := GroupAutoSyncByGroupID(ctx, group.ID, scope); err == nil {
+			if refreshed, ok := groupCache.Get(group.ID); ok {
+				group = refreshed
+			}
+		}
 	}
 	snapshot := groupSnapshot(group, scope)
 	return &snapshot, nil

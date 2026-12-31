@@ -38,13 +38,17 @@ func userRateScopes(userID uint, apiKeyID int, clientModel string) []ratelimit.S
 	}
 }
 
-// upstreamRateScopes 上游侧限流范围: 渠道、凭据与渠道模型三个维度, 每次实际尝试独立计量。
+// upstreamRateScopes 上游侧限流范围: 渠道、渠道分组(池级共享)、凭据与渠道模型维度, 每次实际尝试独立计量。
 func upstreamRateScopes(channelID, channelKeyID, channelModelID int, modelName string) []ratelimit.Scope {
-	return []ratelimit.Scope{
+	scopes := []ratelimit.Scope{
 		{Kind: model.RateScopeChannel, ID: channelID, Model: modelName},
 		{Kind: model.RateScopeChannelKey, ID: channelKeyID, Model: modelName},
 		{Kind: model.RateScopeChannelModel, ID: channelModelID, Model: ""},
 	}
+	for _, gid := range op.ChannelGroupIDsOfChannel(channelID) {
+		scopes = append(scopes, ratelimit.Scope{Kind: model.RateScopeChannelGroup, ID: gid, Model: modelName})
+	}
+	return scopes
 }
 
 // upstreamItemScopes 选路侧按成员快照构造上游范围, 用于跳过受限成员。

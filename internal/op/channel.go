@@ -154,6 +154,7 @@ func ChannelStatsList(scope model.Scope) []model.ChannelStats {
 			ObservationStart: channel.ObservationStart,
 			ObservationUntil: channel.ObservationUntil,
 			BrokenKeyNames:   brokenKeysByChannel[channel.ID],
+			ChannelGroupIDs:  ChannelGroupIDsOfChannel(channel.ID),
 			Models:           models,
 			StatsMetrics:     channel.StatsMetrics,
 		})
@@ -239,6 +240,11 @@ func ChannelCreate(detail *model.ChannelDetail, scope model.Scope, ctx context.C
 	if err := reloadChannelChildren(ctx, channel.ID); err != nil {
 		return nil, err
 	}
+	if detail.ChannelGroupIDs != nil && len(*detail.ChannelGroupIDs) > 0 {
+		if err := ChannelSetGroups(channel.ID, *detail.ChannelGroupIDs, scope, ctx); err != nil {
+			return nil, err
+		}
+	}
 	// 回读缓存再拼返回值: 出口是在事务里按行插入的, 手里这份 channel 没有它们,
 	// 直接返回会让"刚建的渠道出口列表是空的", 而转发其实已经在用。
 	if cached, ok := channelCache.Get(channel.ID); ok {
@@ -308,6 +314,11 @@ func ChannelUpdate(detail *model.ChannelDetail, scope model.Scope, ctx context.C
 				return nil, err
 			}
 		} else if err := channelReviewMarkStale(ctx, scope.ID, channel.ID); err != nil {
+			return nil, err
+		}
+	}
+	if detail.ChannelGroupIDs != nil {
+		if err := ChannelSetGroups(channel.ID, *detail.ChannelGroupIDs, scope, ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -807,6 +818,7 @@ func ChannelDel(id int, scope model.Scope, ctx context.Context) error {
 	channelModelStatsNeedUpdateLock.Unlock()
 
 	channelGrantCache.Del(grantIDs...)
+	_ = channelGroupDeleteMembersByChannel(id, ctx)
 	if err := groupRefreshCache(ctx); err != nil {
 		return fmt.Errorf("failed to refresh groups: %w", err)
 	}
@@ -1386,6 +1398,11 @@ func maskEgressURL(raw string) string {
 // 三者均按名称定序: 缓存遍历顺序随机, 而编辑表单不提供排序开关, 顺序须由此处定稿。
 func channelDetail(channel model.Channel) model.ChannelDetail {
 	detail := model.ChannelDetail{ID: channel.ID, ChannelConfig: channel.ChannelConfig}
+	groupIDs := ChannelGroupIDsOfChannel(channel.ID)
+	if groupIDs == nil {
+		groupIDs = []int{}
+	}
+	detail.ChannelGroupIDs = &groupIDs
 
 	detail.Keys = make([]model.ChannelKeyConfig, 0)
 	keyNameByID := make(map[int]string)

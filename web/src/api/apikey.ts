@@ -33,6 +33,8 @@ export interface APIKey {
     quota_reset_hour?: number;
     // Phase 1: 精细化控制
     allowed_ips?: string[];
+    allowed_channel_group_ids?: number[];
+    excluded_channel_group_ids?: number[];
     model_mapping?: Record<string, string>;
     rpm?: number;
     tpm?: number;

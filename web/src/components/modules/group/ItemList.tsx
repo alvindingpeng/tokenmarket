@@ -23,6 +23,7 @@ export interface SelectedMember {
     name: string;
     enabled: boolean;
     channel_id: number;
+    channel_group_ids?: number[];
     channel_name: string;
     key_name: string;
     key_count?: number;

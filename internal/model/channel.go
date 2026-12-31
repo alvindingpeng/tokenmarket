@@ -300,8 +300,9 @@ type ChannelDetail struct {
 	Keys          []ChannelKeyConfig   `json:"keys"`                     // 渠道下的上游凭据。
 	Egresses      []ChannelEgress      `json:"egresses"`                 // 渠道的出口池; 空表示沿用渠道自身的代理配置(向后兼容)。
 	Models        []string             `json:"models"`                   // 渠道提供的上游模型名称。
-	ModelContexts map[string]int       `json:"model_contexts,omitempty"` // 已采集的上下文窗口，仅用于展示。
-	Grants        []ChannelGrantConfig `json:"grants"`                   // 渠道下的授权。
+	ModelContexts   map[string]int       `json:"model_contexts,omitempty"`   // 已采集的上下文窗口，仅用于展示。
+	Grants          []ChannelGrantConfig `json:"grants"`                     // 渠道下的授权。
+	ChannelGroupIDs *[]int               `json:"channel_group_ids,omitempty" gorm:"-"` // 所属渠道分组 ID 列表; nil 表示本次更新不修改归属, [] 表示清空。
 	// ExplicitColumns 记录提交体里**真的出现过**的配置字段(JSON 字段名 → true)。
 	// 不进 JSON: 它描述的是"这次请求说过什么", 不是渠道的配置, 读取侧无从给值。
 	// 唯一用途是创建渠道时判断哪些零值该覆盖 DB 默认值(见 ChannelCreate 的说明) ——
@@ -346,6 +347,7 @@ type ChannelStats struct {
 	ObservationUntil *time.Time          `json:"observation_until,omitempty"` // 观察期截止时间。
 	// 凭据级熔断清单: 仅外露正在熔断冷却中的凭据名称(不含密钥), 让卡片与详情页能立刻展示并一键重置熔断。
 	BrokenKeyNames   []string            `json:"broken_key_names,omitempty"`
+	ChannelGroupIDs  []int               `json:"channel_group_ids,omitempty"` // 所属渠道分组 ID 列表。
 	Models           []ChannelModelStats `json:"models"`                      // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。
 	StatsMetrics                         // 渠道自身的累计统计。
 }
@@ -391,6 +393,7 @@ type ChannelReviewItem struct {
 type ChannelGrantCandidate struct {
 	ID                int        `json:"id"`                       // 授权主键, 分组成员按它引用。
 	ChannelID         int        `json:"channel_id"`               // 授权所属渠道 ID。
+	ChannelGroupIDs   []int      `json:"channel_group_ids,omitempty"` // 授权所属渠道的渠道分组 ID 列表。
 	ChannelModelID    int        `json:"channel_model_id"`         // 渠道模型 ID, 同一渠道同一模型只出一条候选。
 	ChannelName       string     `json:"channel_name"`             // 展示名: 已发布渠道一律显示发布唯一编码, 未发布渠道显示真名。
 	ModelName         string     `json:"model_name"`               // 授权引用的上游模型名称。
