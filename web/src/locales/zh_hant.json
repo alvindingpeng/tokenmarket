@@ -1116,7 +1116,7 @@
             "canaryTitle": "灰度分流",
             "canaryHint": "命中灰度的請求只先嘗試灰度成員，失敗後回落到目前模式的候選。比例按 API Key 黏性分桶，同一個 Key 結果穩定；顯式指定的使用者恆走灰度，且優先於比例。",
             "canaryMember": "灰度成員",
-            "canaryMemberHint": "灰度流量使用的成員；選擇「關閉」即停用灰度",
+            "canaryMemberHint": "可多選；命中灰度的請求會在所選灰度成員間分流（預設按 Key 粘性分配），單個灰度成員失敗後會自動切換到其他灰度成員，全部不可用再回落原策略。",
             "canaryOff": "關閉",
             "canaryPercent": "灰度比例 (%)",
             "canaryPercentHint": "命中灰度的流量佔比，0-100；填 0 即停用",
@@ -1193,7 +1193,9 @@
             "syncChannelGroupsNow": "立即同步",
             "syncChannelGroupsDone": "已從綁定渠道分組同步新增 {added} 個成員",
             "primaryChannelGroups": "優先主供給渠道分組",
-            "primaryChannelGroupsHint": "優先從這些分組內的成員選路；全部不可用或並發觸頂時自動溢出到其他成員。"
+            "primaryChannelGroupsHint": "優先從這些分組內的成員選路；全部不可用或並發觸頂時自動溢出到其他成員。",
+            "canarySelectedCount": "已選 {count} 個灰度成員",
+            "canaryClear": "關閉灰度"
         },
         "memberPrice": "讀 {input} / 寫 {output}（m）",
         "keyPoolCount": "{count} 把 Key 輪詢",

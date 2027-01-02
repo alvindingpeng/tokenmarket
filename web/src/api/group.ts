@@ -62,7 +62,8 @@ export interface GroupRelayConfig {
     concurrency_overflow_mode?: ConcurrencyOverflowMode;
     concurrency_overflow_wait_ms?: number;
     concurrency_overflow_standby?: boolean;
-    canary_item_id: number; // 灰度成员的分组成员 ID(GroupItem.id); 0 表示关闭灰度。
+    canary_item_id: number; // 兼容旧字段: 首位灰度成员的分组成员 ID(GroupItem.id); 0 表示关闭灰度。
+    canary_item_ids?: number[]; // 多选灰度成员的分组成员 ID 列表。
     canary_percent: number; // 命中灰度的流量百分比 0-100。
     canary_user_ids: number[]; // 显式灰度用户: 非空时这些用户恒定走灰度, 优先于比例。
     canary_per_request: boolean; // false=按 API Key 粘性分桶(同一 Key 结果稳定), true=每请求重新抽样。

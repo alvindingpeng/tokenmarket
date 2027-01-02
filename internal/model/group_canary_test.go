@@ -99,3 +99,27 @@ func TestNormalizeGroupRelayConfigEmptyStillDefaults(t *testing.T) {
 		t.Fatalf("empty config did not receive defaults: %+v", config)
 	}
 }
+
+func TestMultiCanaryNormalizeAndActive(t *testing.T) {
+	cfg := GroupRelayConfig{
+		CanaryItemIDs: []int{9, 0, -2, 9, 12},
+		CanaryPercent: 25,
+	}
+	NormalizeGroupRelayConfigForMode(&cfg, GroupModeScore)
+	if cfg.CanaryItemID != 9 {
+		t.Fatalf("legacy CanaryItemID = %d, want 9", cfg.CanaryItemID)
+	}
+	if len(cfg.CanaryItemIDs) != 2 || cfg.CanaryItemIDs[0] != 9 || cfg.CanaryItemIDs[1] != 12 {
+		t.Fatalf("CanaryItemIDs = %v, want [9 12]", cfg.CanaryItemIDs)
+	}
+	if !cfg.CanaryActive() {
+		t.Fatal("expected multi-canary config to be active")
+	}
+
+	// Legacy single CanaryItemID syncs into CanaryItemIDs slice on normalize.
+	legacy := GroupRelayConfig{CanaryItemID: 7, CanaryPercent: 10}
+	NormalizeGroupRelayConfigForMode(&legacy, GroupModeFailover)
+	if len(legacy.CanaryItemIDs) != 1 || legacy.CanaryItemIDs[0] != 7 {
+		t.Fatalf("legacy sync failed: CanaryItemIDs=%v", legacy.CanaryItemIDs)
+	}
+}

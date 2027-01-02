@@ -4,6 +4,7 @@ import {
     canaryActive,
     canaryChanged,
     canaryDefaults,
+    canaryItemIDsOf,
     canarySubmitBlocked,
     canaryOf,
     canarySubmitConfig,
@@ -43,6 +44,7 @@ describe('canary 默认值', () => {
     it('未配置时全关: 成员 0、比例 0、用户为空、每请求随机关闭', () => {
         expect(canaryDefaults()).toEqual({
             canary_item_id: 0,
+            canary_item_ids: [],
             canary_percent: 0,
             canary_user_ids: [],
             canary_per_request: false,
@@ -52,11 +54,22 @@ describe('canary 默认值', () => {
     it('canaryOf 把缺失字段补成关闭态, 不改成 truthy', () => {
         expect(canaryOf({ canary_item_id: 7 })).toEqual({
             canary_item_id: 7,
+            canary_item_ids: [7],
             canary_percent: 0,
             canary_user_ids: [],
             canary_per_request: false,
         });
         expect(canaryOf(undefined)).toEqual(canaryDefaults());
+    });
+
+    it('支持多选灰度成员并按集合比较变更', () => {
+        expect(canaryItemIDsOf({ canary_item_ids: [5, 0, 5, 9], canary_item_id: 12 })).toEqual([5, 9, 12]);
+        expect(canaryActive({ canary_item_id: 0, canary_item_ids: [5, 9], canary_percent: 20, canary_user_ids: [], canary_per_request: false })).toBe(true);
+        const a = base({ canary_item_ids: [5, 9], canary_item_id: 5, canary_percent: 20 });
+        const b = base({ canary_item_ids: [9, 5], canary_item_id: 9, canary_percent: 20 });
+        const c = base({ canary_item_ids: [5], canary_item_id: 5, canary_percent: 20 });
+        expect(canaryChanged(a, b)).toBe(false);
+        expect(canaryChanged(a, c)).toBe(true);
     });
 
     it('成员 0 或比例 0 都不算生效, 两者齐备才算', () => {
@@ -116,6 +129,7 @@ describe('切换模式保留灰度', () => {
         expect(merged).toMatchObject({
             metric_window_size: 10,
             canary_item_id: 5,
+            canary_item_ids: [5],
             canary_percent: 30,
             canary_user_ids: [7],
             canary_per_request: true,

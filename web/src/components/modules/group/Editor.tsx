@@ -22,7 +22,7 @@ import { useSyncGroupChannelGroups, type GroupMode, type GroupRelayConfig, type 
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
 import { autoAddMatches, memberKey, normalizeKey } from './utils';
-import { canaryDefaults, canaryOf, canarySubmitBlocked, canarySubmitConfig, formatCanaryUserIDs, parseCanaryUserIDs, preserveCanary, type CanaryConfig } from './canary';
+import { canaryDefaults, canaryItemIDsOf, canaryOf, canarySubmitBlocked, canarySubmitConfig, formatCanaryUserIDs, parseCanaryUserIDs, preserveCanary, type CanaryConfig } from './canary';
 import { autoGrantIDsValue, contextOverridesValue, parseAutoGrantIDs, parseContextOverrides, toggleAutoGrantID, type AutoTaskConfigField } from './autoRouting';
 
 export type GroupEditorValues = {
@@ -574,10 +574,15 @@ export function GroupEditor({
         () => selectedMembers.filter((member) => (member.item_id ?? 0) > 0),
         [selectedMembers],
     );
-    // 保存的灰度成员可能已被移出分组, 找不到就回落到「关闭」, 不给一个指向不存在成员的值。
-    const canaryItemID = canaryMembers.some((member) => member.item_id === relayConfig.canary_item_id && member.channel_grant_id !== standbyGrantID)
-        ? relayConfig.canary_item_id
-        : 0;
+    // 保存的灰度成员可能已被移出分组或设为热备, 过滤掉无效 ID, 保持与后端口径一致。
+    const eligibleCanaryMembers = useMemo(
+        () => canaryMembers.filter((member) => member.channel_grant_id !== standbyGrantID),
+        [canaryMembers, standbyGrantID],
+    );
+    const canaryItemIDs = useMemo(() => {
+        const eligibleSet = new Set(eligibleCanaryMembers.map((member) => member.item_id!));
+        return canaryItemIDsOf(relayConfig).filter((id) => eligibleSet.has(id));
+    }, [eligibleCanaryMembers, relayConfig]);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -590,7 +595,8 @@ export function GroupEditor({
                 ...relayConfig,
                 standby_grant_id: standbyGrantID,
                 standby_after_failures: standbyGrantID ? relayConfig.standby_after_failures ?? 2 : 0,
-                canary_item_id: canaryItemID,
+                canary_item_id: canaryItemIDs[0] ?? 0,
+                canary_item_ids: canaryItemIDs,
             }, canaryUserIDsText),
             members: selectedMembers,
         });
@@ -1280,7 +1286,21 @@ export function GroupEditor({
                                             <FieldLabel htmlFor="group-standby-member">{t('form.standbyMember')}</FieldLabel>
                                             <Select
                                                 value={String(standbyGrantID)}
-                                                onValueChange={(value) => setRelayConfig((prev) => ({ ...prev, standby_grant_id: Number(value) }))}
+                                                onValueChange={(value) => {
+                                                    const nextStandby = Number(value);
+                                                    setRelayConfig((prev) => {
+                                                        const standbyItem = selectedMembers.find((m) => m.channel_grant_id === nextStandby)?.item_id;
+                                                        const nextCanaryIDs = standbyItem
+                                                            ? canaryItemIDsOf(prev).filter((id) => id !== standbyItem)
+                                                            : canaryItemIDsOf(prev);
+                                                        return {
+                                                            ...prev,
+                                                            standby_grant_id: nextStandby,
+                                                            canary_item_ids: nextCanaryIDs,
+                                                            canary_item_id: nextCanaryIDs[0] ?? 0,
+                                                        };
+                                                    });
+                                                }}
                                             >
                                                 <SelectTrigger id="group-standby-member" className={memberSelectTrigger}><SelectValue /></SelectTrigger>
                                                 <SelectContent className={memberSelectContent} align="start" side="top" collisionPadding={8}>
@@ -1322,31 +1342,66 @@ export function GroupEditor({
                                                 <FieldHelp text={t('form.canaryMemberHint')} />
                                             </FieldLabel>
                                             {canaryMembers.length === 0 ? (
-                                                // 新建分组尚未保存时成员还没有主键, 灰度无处可指; 给出原因而不是一个空下拉。
+                                                // 新建分组尚未保存时成员还没有主键, 灰度无处可指; 给出原因而不是一个空列表。
                                                 <p className="text-xs text-muted-foreground">{t('form.canaryMemberEmpty')}</p>
                                             ) : (
-                                                <Select
-                                                    value={String(canaryItemID)}
-                                                    onValueChange={(value) => setRelayConfig((prev) => ({ ...prev, canary_item_id: Number(value) }))}
-                                                >
-                                                    <SelectTrigger id="group-canary-member" className={memberSelectTrigger}>
-                                                        <SelectValue />
-                                                    </SelectTrigger>
-                                                    <SelectContent
-                                                        className={memberSelectContent}
-                                                        align="start"
-                                                        side="top"
-                                                        collisionPadding={8}
-                                                    >
-                                                        {/* 「关闭」恒为首项: 灰度是可选叠加, 必须能一键回到关闭。 */}
-                                                        <SelectItem value="0">{t('form.canaryOff')}</SelectItem>
-                                                        {canaryMembers.filter((member) => member.channel_grant_id !== standbyGrantID).map((member) => (
-                                                            <SelectItem key={member.item_id} value={String(member.item_id)} className="min-w-0 wrap-anywhere">
-                                                                {member.channel_name} · {member.name}
-                                                            </SelectItem>
-                                                        ))}
-                                                    </SelectContent>
-                                                </Select>
+                                                <div id="group-canary-member" className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-2.5">
+                                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                                        <span className={canaryItemIDs.length > 0 ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                                                            {canaryItemIDs.length > 0
+                                                                ? t('form.canarySelectedCount', { count: canaryItemIDs.length })
+                                                                : t('form.canaryOff')}
+                                                        </span>
+                                                        {canaryItemIDs.length > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setRelayConfig((prev) => ({ ...prev, canary_item_ids: [], canary_item_id: 0 }))}
+                                                                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                                                            >
+                                                                {t('form.canaryClear')}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    <div className="max-h-40 overflow-y-auto overscroll-contain grid gap-1.5">
+                                                        {eligibleCanaryMembers.map((member) => {
+                                                            const memberId = member.item_id!;
+                                                            const selected = canaryItemIDs.includes(memberId);
+                                                            return (
+                                                                <button
+                                                                    key={memberId}
+                                                                    type="button"
+                                                                    aria-pressed={selected}
+                                                                    onClick={() => {
+                                                                        const next = selected
+                                                                            ? canaryItemIDs.filter((id) => id !== memberId)
+                                                                            : [...canaryItemIDs, memberId];
+                                                                        setRelayConfig((prev) => ({
+                                                                            ...prev,
+                                                                            canary_item_ids: next,
+                                                                            canary_item_id: next[0] ?? 0,
+                                                                        }));
+                                                                    }}
+                                                                    className={cn(
+                                                                        'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
+                                                                        selected
+                                                                            ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                                                                            : 'border-border/50 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                                                    )}
+                                                                >
+                                                                    <span
+                                                                        className={cn(
+                                                                            'flex size-4 shrink-0 items-center justify-center rounded border',
+                                                                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
+                                                                        )}
+                                                                    >
+                                                                        {selected && <Check className="size-3" />}
+                                                                    </span>
+                                                                    <span className="min-w-0 truncate">{member.channel_name} · {member.name}</span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
                                             )}
                                         </Field>
                                         <Field>

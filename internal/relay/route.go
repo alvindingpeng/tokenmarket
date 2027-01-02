@@ -109,24 +109,57 @@ func effectiveGroupForRequest(group model.Group, preference string) model.Group 
 // 这里刻意不改动 route.CurrentItemID 与亲和: 路由状态是整组共享的, 把灰度成员写成当前成员会让
 // 未命中灰度的流量在亲和期内一起被带到新渠道, 相当于灰度比例被亲和放大。
 func pickCanaryItem(group model.Group) (model.GroupItem, bool) {
+	return pickCanaryItemForRequest(group, 0, 0, rand.Uint64(), nil)
+}
+
+// pickCanaryItemForRequest selects an eligible canary member from the configured canary pool.
+// When multiple canary members are configured, sticky mode hashes API key (or user) ID so
+// consecutive requests stay on the same canary member unless it fails or becomes unavailable;
+// per-request mode distributes across eligible members using seed.
+func pickCanaryItemForRequest(group model.Group, userID uint, keyID int, seed uint64, exclude map[int]bool) (model.GroupItem, bool) {
 	if !group.RelayConfig.CanaryActive() {
 		return model.GroupItem{}, false
 	}
-	item := itemOf(group, group.RelayConfig.CanaryItemID)
-	if item.ID == 0 || !item.Available || upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item) {
+	canaryIDs := group.RelayConfig.EffectiveCanaryItemIDs()
+	if len(canaryIDs) == 0 {
 		return model.GroupItem{}, false
 	}
+	now := time.Now().UnixMilli()
 	routeMu.Lock()
 	defer routeMu.Unlock()
 	route := groupRouteLocked(group)
-	if deadline, cooling := route.Cooldowns[item.ID]; cooling && deadline > time.Now().UnixMilli() {
+	eligible := make([]model.GroupItem, 0, len(canaryIDs))
+	for _, cid := range canaryIDs {
+		if exclude != nil && exclude[cid] {
+			continue
+		}
+		item := itemOf(group, cid)
+		if item.ID == 0 || !item.Available || upstreamItemLimited(item) || upstreamItemBlockedByPolicy(item) {
+			continue
+		}
+		if deadline, cooling := route.Cooldowns[item.ID]; cooling && deadline > now {
+			continue
+		}
+		// 灰度成员正被当作恢复探测对象时让出本轮: 探测流量已经确定由它承接, 再叠灰度会放大该成员的瞬时压力。
+		if route.ProbeItemID == item.ID {
+			continue
+		}
+		eligible = append(eligible, item)
+	}
+	if len(eligible) == 0 {
 		return model.GroupItem{}, false
 	}
-	// 灰度成员正被当作恢复探测对象时让出本轮: 探测流量已经确定由它承接, 再叠灰度会放大该成员的瞬时压力。
-	if route.ProbeItemID == item.ID {
-		return model.GroupItem{}, false
+	if len(eligible) == 1 {
+		return eligible[0], true
 	}
-	return item, true
+	if !group.RelayConfig.CanaryPerRequest && (keyID > 0 || userID > 0) {
+		h := uint64(userID) * 0x517CC1B727220A95
+		if keyID > 0 {
+			h = uint64(keyID) * 0x517CC1B727220A95
+		}
+		return eligible[int((h^(h>>29))%uint64(len(eligible)))], true
+	}
+	return eligible[int(seed%uint64(len(eligible)))], true
 }
 
 type pickOptions struct {
@@ -281,9 +314,19 @@ func filterGroupByChannelGroups(group model.Group, allowedIDs, excludedIDs []int
 			group.ActiveItemID = 0
 		}
 	}
-	if group.RelayConfig.CanaryItemID != 0 {
-		if _, ok := allowedItemIDs[group.RelayConfig.CanaryItemID]; !ok {
+	if canaryIDs := group.RelayConfig.EffectiveCanaryItemIDs(); len(canaryIDs) > 0 {
+		var kept []int
+		for _, cid := range canaryIDs {
+			if _, ok := allowedItemIDs[cid]; ok {
+				kept = append(kept, cid)
+			}
+		}
+		if len(kept) == 0 {
+			group.RelayConfig.CanaryItemIDs = nil
 			group.RelayConfig.CanaryItemID = 0
+		} else {
+			group.RelayConfig.CanaryItemIDs = kept
+			group.RelayConfig.CanaryItemID = kept[0]
 		}
 	}
 	if group.RelayConfig.StandbyGrantID != 0 {

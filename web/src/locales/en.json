@@ -1116,7 +1116,7 @@
             "canaryTitle": "Canary rollout",
             "canaryHint": "A request that hits the canary only tries the canary member first; if that member fails, routing falls back to the current mode's candidates. The percentage is bucketed per API key so one key keeps the same result, explicit user IDs always go canary and take precedence over the percentage.",
             "canaryMember": "Canary member",
-            "canaryMemberHint": "Member that serves canary traffic; choosing Off turns the canary off",
+            "canaryMemberHint": "Multi-select; requests hitting canary are distributed across selected members (sticky per key by default), failing over to other canary members before falling back to the main strategy.",
             "canaryOff": "Off",
             "canaryPercent": "Canary percent (%)",
             "canaryPercentHint": "Share of traffic that hits the canary, 0-100; 0 turns it off",
@@ -1193,7 +1193,9 @@
             "syncChannelGroupsNow": "Sync Now",
             "syncChannelGroupsDone": "Synced {added} new members from bound channel groups",
             "primaryChannelGroups": "Primary Channel Groups",
-            "primaryChannelGroupsHint": "Prefer members in these groups first; overflow to others when unavailable or saturated."
+            "primaryChannelGroupsHint": "Prefer members in these groups first; overflow to others when unavailable or saturated.",
+            "canarySelectedCount": "{count} canary members selected",
+            "canaryClear": "Clear all"
         },
         "memberPrice": "Read {input} / write {output} (m)",
         "keyPoolCount": "{count} keys pooled",

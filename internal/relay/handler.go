@@ -415,7 +415,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		// 灰度命中在请求首次解析分组时定下, 并沿用到整条重试链: 同一次请求若在灰度与常规路径之间
 		// 来回切换, 重试可能落到第三个上游, 日志也无法解释这次请求到底算不算灰度样本。
 		// 灰度成员一旦失败即在本请求内永久停用灰度, 避免冷却到期后又把同一请求送回刚失败的成员。
-		canaryHit, canaryDecided, canaryFailed, canaryWarned := false, false, false, false
+		canaryHit, canaryDecided, canaryWarned := false, false, false
+		var canaryTried map[int]bool
 		statefulNoSwitch := isStatefulOrSignedContinuation(raw.Body, requestProtocol)
 		var overflowWaitDeadline time.Time
 		overflowWaitStarted := false
@@ -825,10 +826,10 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 灰度成员此刻不可用(已停用、额度熔断、在冷却)则不占用本轮, 直接回落策略选路 ——
 			// 灰度是"额外分一点流量给新渠道", 不能因为新渠道还没就绪就把请求卡住。
 			canary := false
-			if !usingStandby && group.AutoRequestCosts == nil && canaryHit && !canaryFailed {
-				if canaryItem, ok := pickCanaryItem(group); ok {
+			if !usingStandby && group.AutoRequestCosts == nil && canaryHit {
+				if canaryItem, ok := pickCanaryItemForRequest(group, keyUserID, c.GetInt("api_key_id"), rand.Uint64(), canaryTried); ok {
 					item, canary = canaryItem, true
-				} else if !canaryWarned {
+				} else if !canaryWarned && len(canaryTried) == 0 {
 					// 每个请求只记一条: 灰度成员在冷却期间会连续回落, 每轮都记会把时间线刷满同一个原因。
 					// 记下来才能区分"没抽中"与"抽中了却不可用"。
 					canaryWarned = true
@@ -1350,9 +1351,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 						goto retryChannelKey
 					}
 				}
-				// 灰度成员本轮失败: 本请求内不再走灰度, 后续轮次完全回落到原本的选择策略。
+				// 灰度成员本轮失败: 记录已试过的灰度成员, 优先尝试其他灰度成员, 全部耗尽后回落常规路由。
 				if canary {
-					canaryFailed = true
+					if canaryTried == nil {
+						canaryTried = make(map[int]bool)
+					}
+					canaryTried[item.ID] = true
 				}
 				channelQuotaExhausted := class == ErrorClassQuota && (!keyScoped || (!channel.Dialect.Subscribable() && len(op.AvailableChannelKeys(channel.ID)) == 0))
 				if group.Mode == model.GroupModeScore {

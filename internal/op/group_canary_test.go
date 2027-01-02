@@ -78,3 +78,40 @@ func TestGroupUpdateKeepsExistingCanaryItem(t *testing.T) {
 		t.Fatalf("existing canary item cleared: %d, want %d", updated.RelayConfig.CanaryItemID, item.ID)
 	}
 }
+
+func TestGroupUpdatePartiallyClearsDanglingCanaryItems(t *testing.T) {
+	cacheIsolationTestDB(t)
+	ctx := context.Background()
+
+	_, grants := quotaTestChannel(t, "canary-partial")
+	group := model.Group{UserID: 63, Name: "canary-partial", Mode: model.GroupModeScore,
+		RelayConfig: model.DefaultGroupRelayConfigForMode(model.GroupModeScore)}
+	if err := db.GetDB().Create(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.GroupItem{GroupID: group.ID, ChannelGrantID: grants[0].ID, Priority: 1}
+	if err := db.GetDB().Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	config := group.RelayConfig
+	config.CanaryItemIDs = []int{9999, item.ID}
+	config.CanaryItemID = 9999
+	config.CanaryPercent = 40
+	group.RelayConfig = config
+	if err := db.GetDB().Model(&model.Group{}).Where("id = ?", group.ID).
+		Select("relay_config").Updates(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupCache.Set(group.ID, group)
+
+	updated, err := GroupUpdate(group.ID, &model.GroupUpdateRequest{RelayConfig: &config}, model.Scope{ID: 63}, ctx)
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if len(updated.RelayConfig.CanaryItemIDs) != 1 || updated.RelayConfig.CanaryItemIDs[0] != item.ID {
+		t.Fatalf("CanaryItemIDs = %v, want [%d]", updated.RelayConfig.CanaryItemIDs, item.ID)
+	}
+	if updated.RelayConfig.CanaryItemID != item.ID {
+		t.Fatalf("CanaryItemID = %d, want %d", updated.RelayConfig.CanaryItemID, item.ID)
+	}
+}

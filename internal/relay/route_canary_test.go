@@ -95,3 +95,56 @@ func TestRouteExplanationReportsCanary(t *testing.T) {
 		t.Fatal("non-canary selection must not be reported as canary_rollout")
 	}
 }
+
+func TestPickCanaryItemMultiMemberDistributionAndFailover(t *testing.T) {
+	const groupID = 934
+	defer setupRecoveryTest(t, groupID)()
+
+	c1 := model.GroupItem{ID: 11, ChannelID: 11, ChannelKeyID: 11, ChannelModelID: 11, ModelName: "c1", Available: true, Priority: 1}
+	c2 := model.GroupItem{ID: 12, ChannelID: 12, ChannelKeyID: 12, ChannelModelID: 12, ModelName: "c2", Available: true, Priority: 2}
+	group := model.Group{
+		ID:    groupID,
+		Mode:  model.GroupModeScore,
+		Items: []model.GroupItem{c1, c2},
+		RelayConfig: model.GroupRelayConfig{
+			CanaryItemIDs: []int{c1.ID, c2.ID},
+			CanaryPercent: 100,
+		},
+	}
+
+	// Sticky per API key across multiple canary members
+	seen := map[int]bool{}
+	for keyID := 1; keyID <= 40; keyID++ {
+		first, ok := pickCanaryItemForRequest(group, 1, keyID, 1, nil)
+		if !ok {
+			t.Fatalf("expected canary pick for key %d", keyID)
+		}
+		again, ok := pickCanaryItemForRequest(group, 1, keyID, 999, nil)
+		if !ok || again.ID != first.ID {
+			t.Fatalf("key %d changed sticky canary member: %d -> %d", keyID, first.ID, again.ID)
+		}
+		seen[first.ID] = true
+	}
+	if !seen[c1.ID] || !seen[c2.ID] {
+		t.Fatalf("expected both canary members to receive traffic, got %v", seen)
+	}
+
+	// Failover: excluding first canary picks second canary
+	picked, ok := pickCanaryItemForRequest(group, 1, 1, 1, map[int]bool{c1.ID: true})
+	if !ok || picked.ID != c2.ID {
+		t.Fatalf("expected failover to canary %d, got %+v ok=%v", c2.ID, picked, ok)
+	}
+	// Excluding all canary members returns false to fall back to main routing
+	if _, ok := pickCanaryItemForRequest(group, 1, 1, 1, map[int]bool{c1.ID: true, c2.ID: true}); ok {
+		t.Fatal("expected false when all canary members are excluded")
+	}
+
+	// Per-request mode distributes by seed
+	perReq := group
+	perReq.RelayConfig.CanaryPerRequest = true
+	p1, ok1 := pickCanaryItemForRequest(perReq, 1, 1, 0, nil)
+	p2, ok2 := pickCanaryItemForRequest(perReq, 1, 1, 1, nil)
+	if !ok1 || !ok2 || p1.ID == p2.ID {
+		t.Fatalf("expected per-request seeds to hit different members, got %d and %d", p1.ID, p2.ID)
+	}
+}

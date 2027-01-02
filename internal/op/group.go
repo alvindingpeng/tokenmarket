@@ -183,6 +183,7 @@ func GroupCreate(req *model.GroupCreateRequest, scope model.Scope, ctx context.C
 	// 新建分组的成员主键由数据库分配, 客户端不可能预先知道, 因此创建时不可能指定有效的灰度成员;
 	// 灰度只能在分组存在后设置, 这里一律清掉, 免得留下一个永远指不到的悬空 ID。
 	group.RelayConfig.CanaryItemID = 0
+	group.RelayConfig.CanaryItemIDs = nil
 	seenModel := make(map[int]bool, len(req.Items))
 	priority := 1
 	for _, item := range req.Items {
@@ -335,14 +336,28 @@ func GroupUpdate(id int, req *model.GroupUpdateRequest, scope model.Scope, ctx c
 		if err := tx.Preload("Items").First(&group, id).Error; err != nil {
 			return fmt.Errorf("failed to load updated group: %w", err)
 		}
-		// 灰度成员可能刚被移出分组: 留着悬空的 canary_item_id 会让界面显示"灰度开着"却永远不生效,
-		// 也会让人误以为新渠道还在接流量。成员集合定稿后立即对齐, 与分组成员保持同一事务。
+		// 灰度成员可能刚被移出分组或被设为热备: 留着悬空的 ID 会让界面显示"灰度开着"却不生效。
 		configChanged := clearMissingStandby(&group)
-		if group.RelayConfig.CanaryItemID != 0 &&
-			!slices.ContainsFunc(group.Items, func(item model.GroupItem) bool {
-				return item.ID == group.RelayConfig.CanaryItemID && item.ChannelGrantID != group.RelayConfig.StandbyGrantID
+		effectiveCanary := group.RelayConfig.EffectiveCanaryItemIDs()
+		var keptCanary []int
+		for _, canaryID := range effectiveCanary {
+			if slices.ContainsFunc(group.Items, func(item model.GroupItem) bool {
+				return item.ID == canaryID && item.ChannelGrantID != group.RelayConfig.StandbyGrantID
 			}) {
-			group.RelayConfig.CanaryItemID = 0
+				keptCanary = append(keptCanary, canaryID)
+			}
+		}
+		expectedFirst := 0
+		if len(keptCanary) > 0 {
+			expectedFirst = keptCanary[0]
+		}
+		if !slices.Equal(keptCanary, group.RelayConfig.CanaryItemIDs) || group.RelayConfig.CanaryItemID != expectedFirst {
+			if len(keptCanary) == 0 {
+				group.RelayConfig.CanaryItemIDs = nil
+			} else {
+				group.RelayConfig.CanaryItemIDs = keptCanary
+			}
+			group.RelayConfig.CanaryItemID = expectedFirst
 			configChanged = true
 		}
 		if configChanged {

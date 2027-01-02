@@ -150,7 +150,8 @@ type GroupRelayConfig struct {
 	ConcurrencyOverflowWaitMs  int    `json:"concurrency_overflow_wait_ms,omitempty" binding:"omitempty,min=0,max=10000"`
 	ConcurrencyOverflowStandby *bool  `json:"concurrency_overflow_standby,omitempty"`
 
-	CanaryItemID     int   `json:"canary_item_id" binding:"omitempty,min=0"`         // 灰度成员的分组成员 ID; 0 表示关闭灰度。
+	CanaryItemID     int   `json:"canary_item_id" binding:"omitempty,min=0"`         // 兼容旧字段: 首位灰度成员的分组成员 ID; 0 表示关闭灰度。
+	CanaryItemIDs    []int `json:"canary_item_ids,omitempty"`                        // 多选灰度成员的分组成员 ID 列表; 非空时在可用灰度成员间分流并故障切换。
 	CanaryPercent    int   `json:"canary_percent" binding:"omitempty,min=0,max=100"` // 命中灰度的流量百分比, 0-100。
 	CanaryUserIDs    []int `json:"canary_user_ids"`                                  // 显式灰度用户 ID 列表; 非空时这些用户恒定走灰度, 优先于比例。
 	CanaryPerRequest bool  `json:"canary_per_request"`                               // 假=按 API Key 指纹粘性分桶(同一 Key 结果稳定), 真=每请求重新抽样。
@@ -208,10 +209,34 @@ func (config GroupRelayConfig) AllowsConcurrencyOverflowStandby() bool {
 // 用 100 个桶是为了让 1% 这样的细粒度比例也精确, 同时桶数固定才能让"同一 Key 落在哪个桶"保持不变。
 const canaryBuckets = 100
 
-// CanaryActive 判断灰度分流是否真的会生效: 必须指定了灰度成员且比例非零。
+// EffectiveCanaryItemIDs returns deduplicated positive canary member IDs in order,
+// merging the multi-select CanaryItemIDs slice with the legacy CanaryItemID field.
+func (config GroupRelayConfig) EffectiveCanaryItemIDs() []int {
+	if len(config.CanaryItemIDs) == 0 && config.CanaryItemID <= 0 {
+		return nil
+	}
+	seen := make(map[int]bool, len(config.CanaryItemIDs)+1)
+	out := make([]int, 0, len(config.CanaryItemIDs)+1)
+	for _, id := range config.CanaryItemIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if config.CanaryItemID > 0 && !seen[config.CanaryItemID] {
+		out = append(out, config.CanaryItemID)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// CanaryActive 判断灰度分流是否真的会生效: 必须指定至少一个灰度成员且比例非零。
 // 灰度成员是否存在、是否可用由选路侧再判一次, 配置层只判"有没有配"。
 func (config GroupRelayConfig) CanaryActive() bool {
-	return config.CanaryItemID != 0 && config.CanaryPercent > 0
+	return len(config.EffectiveCanaryItemIDs()) > 0 && config.CanaryPercent > 0
 }
 
 // CanaryHit 判定本次请求是否落在灰度里。
@@ -376,6 +401,30 @@ func NormalizeGroupRelayConfigForMode(config *GroupRelayConfig, mode GroupMode) 
 	}
 	config.ConcurrencyOverflowWaitMs = min(max(config.ConcurrencyOverflowWaitMs, 0), 10000)
 	config.CanaryItemID = max(config.CanaryItemID, 0)
+	// 多选灰度成员去重并保持旧字段 CanaryItemID 与首项同步, 确保新旧读取方口径一致。
+	if len(config.CanaryItemIDs) > 0 {
+		seen := make(map[int]bool, len(config.CanaryItemIDs))
+		cleaned := make([]int, 0, len(config.CanaryItemIDs))
+		for _, id := range config.CanaryItemIDs {
+			if id <= 0 || seen[id] {
+				continue
+			}
+			seen[id] = true
+			cleaned = append(cleaned, id)
+		}
+		if len(cleaned) > 0 {
+			config.CanaryItemIDs = cleaned
+			config.CanaryItemID = cleaned[0]
+		} else {
+			config.CanaryItemIDs = nil
+			config.CanaryItemID = 0
+		}
+	} else if config.CanaryItemID > 0 {
+		config.CanaryItemIDs = []int{config.CanaryItemID}
+	} else {
+		config.CanaryItemIDs = nil
+		config.CanaryItemID = 0
+	}
 	config.CanaryPercent = min(max(config.CanaryPercent, 0), 100)
 	config.AutoMinTaskScore = min(max(config.AutoMinTaskScore, 0), 100)
 	config.AutoQualityWeight = min(max(config.AutoQualityWeight, 0), 100)
